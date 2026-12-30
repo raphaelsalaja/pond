@@ -33,7 +33,13 @@ export const OperationOptionsSchema = z.object({
   args: StringSchema.optional(),
   dryRun: z.boolean().optional(),
   yes: z.boolean().optional(),
+  library: StringSchema.optional(),
 });
+
+export const LIBRARY_OPTION = [
+  "--library <id>",
+  "Run in this Library instead of the open one. `pond libraries list` shows each id",
+] as const;
 
 function outputOptions(options: GlobalOptions): OutputOptions {
   const requested: Array<OutputFormat> = [];
@@ -104,7 +110,8 @@ export function operationCommand(
     .argument("[id]")
     .option("--args <json>", "Operation arguments as JSON")
     .option("--dry-run", "Create a validated preview")
-    .option("--yes", "Confirm a destructive operation");
+    .option("--yes", "Confirm a destructive operation")
+    .option(...LIBRARY_OPTION);
   action(program, command, async (id, options) => {
     const { api } = await commandContext(program);
     const flags = OperationOptionsSchema.parse(options);

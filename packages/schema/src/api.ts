@@ -10,7 +10,7 @@ import {
 export { ApiOperationRequestSchema, ApiOperationRunSchema };
 
 /** Bumped on every change to the HTTP contract: minor for additions, major for breaks. */
-export const API_VERSION = "2.3.0";
+export const API_VERSION = "2.4.0";
 
 export const API_ERROR_CODES = [
   "invalid_json",
@@ -29,6 +29,9 @@ export const API_ERROR_CODES = [
   "library_mismatch",
   "stale_preview",
   "library_unavailable",
+  "library_busy",
+  "library_not_found",
+  "library_held",
   "internal",
 ] as const;
 export const ApiErrorCodeSchema = z.enum(API_ERROR_CODES);
@@ -363,6 +366,8 @@ export const ApiEditResultSchema = z.object({
 });
 
 export const ApiLibrarySchema = z.object({
+  /** Absent before 2.4. Null for a folder Pond has never opened. Pass it as `libraryId`. */
+  id: z.string().nullable().optional(),
   path: z.string(),
   name: z.string(),
   active: z.boolean(),

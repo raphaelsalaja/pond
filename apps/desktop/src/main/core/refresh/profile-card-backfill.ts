@@ -70,6 +70,8 @@ export async function startProfileCardBackfill(
   let rendered = 0;
   for (const row of rows) {
     if (!needsProfileCardRender(row)) continue;
+    /** Another Library opened. The Saves left are not in it. */
+    if (!db.$raw.open) break;
     try {
       if ((await runtime.renderCover(row.id)) > 0) rendered += 1;
     } catch (error) {

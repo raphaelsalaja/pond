@@ -313,8 +313,31 @@ export class PondApi {
     return this.request("/app/info", ApiAppInfoSchema);
   }
 
-  libraryInfo() {
-    return this.request("/library/info", ApiLibraryInfoSchema);
+  /**
+   * The Library's counts and queue. With `libraryId`, a Library that isn't open; a Pond
+   * from before 2.4 ignores the id and answers for the open Library, which is refused here.
+   */
+  async libraryInfo(libraryId?: string) {
+    const info = await this.request(
+      `/library/info${libraryId ? `?${params({ libraryId })}` : ""}`,
+      ApiLibraryInfoSchema,
+    );
+    if (libraryId && info.libraryId !== libraryId) {
+      throw new PondApiError(
+        "This Pond can't read a Library that isn't open: it answered for the open Library. Update Pond, or leave the Library out.",
+        "conflict",
+        409,
+        "library_mismatch",
+      );
+    }
+    return info;
+  }
+
+  /** The query string naming a Library on a list route, once Pond is known to honor it there. */
+  private async inLibrary(libraryId: string | undefined): Promise<string> {
+    if (!libraryId) return "";
+    await this.libraryInfo(libraryId);
+    return `?${params({ libraryId })}`;
   }
 
   libraries() {
@@ -325,40 +348,63 @@ export class PondApi {
     return this.post("/library/switch", ApiSwitchResultSchema, { path });
   }
 
-  query(input: ApiLibraryQueryInput) {
-    return this.post("/library/query", ApiQueryPageSchema, input);
+  /** A Pond from before 2.4 refuses a `libraryId` that isn't the open Library's. */
+  query(input: ApiLibraryQueryInput, libraryId?: string) {
+    return this.post(
+      "/library/query",
+      ApiQueryPageSchema,
+      libraryId ? { ...input, libraryId } : input,
+    );
   }
 
   search(input: ApiSearchRequest) {
     return this.post("/library/search", ApiSearchResultSchema, input);
   }
 
-  tags() {
-    return this.request("/library/tags", ApiTagSchema.array());
+  async tags(libraryId?: string) {
+    return this.request(
+      `/library/tags${await this.inLibrary(libraryId)}`,
+      ApiTagSchema.array(),
+    );
   }
 
-  folders() {
-    return this.request("/library/folders", ApiFolderSchema.array());
+  async folders(libraryId?: string) {
+    return this.request(
+      `/library/folders${await this.inLibrary(libraryId)}`,
+      ApiFolderSchema.array(),
+    );
   }
 
-  views() {
-    return this.request("/library/views", ApiViewSchema.array());
+  async views(libraryId?: string) {
+    return this.request(
+      `/library/views${await this.inLibrary(libraryId)}`,
+      ApiViewSchema.array(),
+    );
   }
 
-  sources() {
-    return this.request("/library/sources", ApiSourceSchema.array());
+  async sources(libraryId?: string) {
+    return this.request(
+      `/library/sources${await this.inLibrary(libraryId)}`,
+      ApiSourceSchema.array(),
+    );
   }
 
   saves(input: ApiSavesGetParams) {
     return this.post("/saves/get", ApiSaveSchema.array(), input);
   }
 
-  save(id: string) {
-    return this.request(`/saves/info?${params({ id })}`, ApiSaveSchema);
+  save(id: string, libraryId?: string) {
+    return this.request(
+      `/saves/info?${params({ id, libraryId })}`,
+      ApiSaveSchema,
+    );
   }
 
-  text(id: string) {
-    return this.request(`/saves/text?${params({ id })}`, ApiSaveTextSchema);
+  text(id: string, libraryId?: string) {
+    return this.request(
+      `/saves/text?${params({ id, libraryId })}`,
+      ApiSaveTextSchema,
+    );
   }
 
   related(id: string, limit?: number) {
@@ -379,10 +425,11 @@ export class PondApi {
   async thumbnail(
     id: string,
     size: ApiThumbnailSize = "original",
+    libraryId?: string,
   ): Promise<ApiBinary | null> {
     try {
       const thumbnail = await this.binary(
-        `/saves/thumb?${params({ id, size })}`,
+        `/saves/thumb?${params({ id, size, libraryId })}`,
       );
       if (!thumbnail.type.startsWith("image/")) {
         throw new PondApiError(
@@ -406,8 +453,8 @@ export class PondApi {
     }
   }
 
-  file(id: string, index = 0) {
-    return this.binary(`/saves/file?${params({ id, index })}`);
+  file(id: string, index = 0, libraryId?: string) {
+    return this.binary(`/saves/file?${params({ id, index, libraryId })}`);
   }
 
   enqueue(input: EnqueueRequest) {
@@ -468,18 +515,25 @@ export class PondApi {
     return this.request("/operations", ApiOperationSchema.array());
   }
 
-  previewOperation(operation: string, args: JsonObject) {
+  previewOperation(operation: string, args: JsonObject, libraryId?: string) {
     return this.post("/operations/preview", ApiOperationPreviewSchema, {
       operation,
       arguments: args,
+      libraryId,
     });
   }
 
-  runOperation(operation: string, args: JsonObject, token?: string) {
+  runOperation(
+    operation: string,
+    args: JsonObject,
+    token?: string,
+    libraryId?: string,
+  ) {
     return this.post("/operations/run", ApiJsonSchema, {
       operation,
       arguments: args,
       token,
+      libraryId,
     });
   }
 

@@ -211,6 +211,25 @@ describe.skipIf(!nativeSqliteAvailable())("source icon backfill", () => {
     expect(await launch()).toEqual([]);
   });
 
+  it("does not record the icon check as done in a Library opened while it ran", async () => {
+    await addSave("save-1");
+    const first = resolvePaths();
+
+    /** The user opens another Library while the first icon is fetched. */
+    await backfillSourceIcons(async () => {
+      await openLibrary("Other.pond");
+      return missing();
+    });
+
+    const other = resolvePaths();
+    expect(other.libraryId).not.toBe(first.libraryId);
+    for (const { indexesDir, libraryId } of [first, other]) {
+      expect(
+        existsSync(join(indexesDir, `${libraryId}.source-icon-check`)),
+      ).toBe(false);
+    }
+  });
+
   it.each(["{", "[]", '{"https://site.example/icon.png":"yesterday"}', ""])(
     "starts over when the stored misses read %j",
     async (stored) => {

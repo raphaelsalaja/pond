@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   action,
   commandContext,
+  LIBRARY_OPTION,
   operationCommand,
   StringArraySchema,
   StringSchema,
@@ -32,41 +33,71 @@ export function registerSaveCommands(program: Command): void {
   const saves = program.command("saves");
   action(
     program,
-    saves.command("list").option("--limit <number>", "Page size", "50"),
+    saves
+      .command("list")
+      .option("--limit <number>", "Page size", "50")
+      .option(...LIBRARY_OPTION),
     async (options) => {
       const { api } = await commandContext(program);
-      const flags = z.object({ limit: StringSchema }).parse(options);
-      const page = await api.query({
-        query: { combinator: "and", rules: [] },
-        limit: Number(flags.limit),
-        sortKey: "savedAt",
-        sortDir: "desc",
-        include: ["saves"],
-      });
+      const flags = z
+        .object({ limit: StringSchema, library: StringSchema.optional() })
+        .parse(options);
+      const page = await api.query(
+        {
+          query: { combinator: "and", rules: [] },
+          limit: Number(flags.limit),
+          sortKey: "savedAt",
+          sortDir: "desc",
+          include: ["saves"],
+        },
+        flags.library,
+      );
       return page.saves ?? [];
     },
   );
   action(
     program,
-    saves.command("search").argument("<terms...>"),
-    async (terms) => {
+    saves
+      .command("search")
+      .argument("<terms...>")
+      .option(...LIBRARY_OPTION),
+    async (terms, options) => {
       const { api } = await commandContext(program);
       const keywords = StringArraySchema.parse(terms).join(" ");
-      const page = await api.query({
-        query: { combinator: "and", rules: [] },
-        keywords,
-        limit: 100,
-        sortKey: "savedAt",
-        sortDir: "desc",
-        include: ["saves"],
-      });
+      const flags = z
+        .object({ library: StringSchema.optional() })
+        .parse(options);
+      const page = await api.query(
+        {
+          query: { combinator: "and", rules: [] },
+          keywords,
+          limit: 100,
+          sortKey: "savedAt",
+          sortDir: "desc",
+          include: ["saves"],
+        },
+        flags.library,
+      );
       return page.saves ?? [];
     },
   );
-  action(program, saves.command("get").argument("<ids...>"), async (ids) => {
-    const { api } = await commandContext(program);
-    return api.saves({ ids: StringArraySchema.parse(ids) });
-  });
+  action(
+    program,
+    saves
+      .command("get")
+      .argument("<ids...>")
+      .option(...LIBRARY_OPTION),
+    async (ids, options) => {
+      const { api } = await commandContext(program);
+      const flags = z
+        .object({ library: StringSchema.optional() })
+        .parse(options);
+      return api.saves({
+        ids: StringArraySchema.parse(ids),
+        libraryId: flags.library,
+      });
+    },
+  );
   operationCommand(
     program,
     saves,
