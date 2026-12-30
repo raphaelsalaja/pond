@@ -181,6 +181,20 @@ describe("Remote Library window selection", () => {
     expect(page().textContent).toContain(
       `You can select up to ${REMOTE_BULK_MAX} Saves at once.`,
     );
+
+    /** Select All stops at the same number, says so, and offers nothing more to select. */
+    await act(async () => inPanel("Clear").click());
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "a", metaKey: true }),
+      );
+    });
+    expect(panel()?.textContent).toContain(`${REMOTE_BULK_MAX} Saves Selected`);
+    expect(panel()?.textContent).not.toContain("Select All");
+    expect(card(last).getAttribute("aria-pressed")).toBe("false");
+    expect(page().textContent).toContain(
+      `You can select up to ${REMOTE_BULK_MAX} Saves at once.`,
+    );
   });
 
   it("brings back only the Saves it moved to Trash, and keeps Undo until they are back", async () => {

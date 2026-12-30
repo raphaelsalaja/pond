@@ -1,11 +1,12 @@
 import type { ApiSaveText } from "@pond/schema/api";
-import { Button, Chip, Empty, Input } from "@pond/ui";
+import { Button, Chip, Dialog, Empty, Input } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import {
   REMOTE_LIBRARY_MAX_PAGE,
   REMOTE_BROWSE_LIMIT,
   REMOTE_BULK_MAX,
   REMOTE_LIBRARY_PAGE_SIZE,
+  REMOTE_SAVE_TITLE_MAX,
 } from "@shared/remote-library-contracts";
 import type {
   RemoteFolder,
@@ -91,6 +92,11 @@ function backFromTrashNote(asked: number, missing: number) {
       : `${asked} Saves are back in the Library.`)
   );
 }
+
+/** A menu or dialog that is open, not one already closing; keys meant for it aren't the list's. */
+const OPEN_LAYER = ["menu", "dialog", "alertdialog"]
+  .map((role) => `[role="${role}"]:not([data-closed])`)
+  .join(", ");
 
 /** Said when a click would select more Saves than one edit can change. */
 const SELECTION_FULL = `You can select up to ${REMOTE_BULK_MAX} Saves at once.`;
@@ -379,6 +385,29 @@ function Details({
       active = false;
     };
   }, [api, save.id]);
+  /** Asks for a name and sends it. A refusal is thrown, so the dialog stays open and shows the reason. */
+  const rename = () =>
+    Dialog.prompt({
+      title: "Rename Save",
+      placeholder: "Name",
+      initialValue: save.title?.trim() ?? "",
+      confirmLabel: "Rename",
+      confirmVariant: "primary",
+      emptyError: "Enter a name.",
+      onConfirm: async (typed) => {
+        const title = typed.trim();
+        /** Said here too, so a long name is refused in the dialog and never cut short. */
+        if (title.length > REMOTE_SAVE_TITLE_MAX) {
+          throw new Error(
+            `A name holds up to ${REMOTE_SAVE_TITLE_MAX} characters.`,
+          );
+        }
+        if (title === save.title) return;
+        const result = await api.edit({ kind: "title", id: save.id, title });
+        if (!result.ok) throw new Error(result.error);
+        onChange(result.save ?? { ...save, title });
+      },
+    });
   const host = hostOf(save.url);
   const body = [text?.caption, text?.ocr, text?.transcript]
     .filter(Boolean)
@@ -387,7 +416,14 @@ function Details({
   return (
     <aside className={styles.details} aria-label="Save Details">
       {src ? <img src={src} alt="" className={styles["detail-image"]} /> : null}
-      <h2 className={styles["detail-title"]}>{saveTitle(save)}</h2>
+      <div className={styles["detail-head"]}>
+        <h2 className={styles["detail-title"]}>{saveTitle(save)}</h2>
+        {save.deletedAt === null ? (
+          <Button size="sm" variant="ghost" onClick={rename}>
+            Rename
+          </Button>
+        ) : null}
+      </div>
       <p className={styles.meta}>
         {[
           origin(save),
@@ -967,13 +1003,44 @@ export function RemoteLibrary({
     setSaveStatus(null);
   }, []);
 
+  /** Selects every listed Save, up to as many as one edit can change. */
+  const hasMore = Boolean(listing?.hasMore);
+  const listed = listing?.saves;
+  const selectAll = useCallback(() => {
+    const ids = (listed ?? []).map((save) => save.id);
+    if (ids.length === 0) return;
+    setSelection(ids.slice(0, REMOTE_BULK_MAX));
+    setAnchor(null);
+    setSaveStatus(
+      ids.length > REMOTE_BULK_MAX
+        ? SELECTION_FULL
+        : hasMore
+          ? `Selected the ${ids.length} Saves listed. The server has more.`
+          : null,
+    );
+  }, [hasMore, listed]);
+
+  /** Command or Control with A selects every listed Save, unless a field is being typed in or a menu or dialog is open. */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "a" || event.defaultPrevented) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (document.querySelector(OPEN_LAYER)) return;
+      if (document.activeElement?.matches("input, textarea")) return;
+      event.preventDefault();
+      selectAll();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectAll]);
+
   /** Escape clears the selection, unless a menu or dialog is open or a field is being typed in. */
   const hasSelection = chosen.length > 0;
   useEffect(() => {
     if (!hasSelection) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      if (document.querySelector(OPEN_LAYER)) return;
       if (document.activeElement?.matches("input, textarea")) return;
       clearSelection();
     };
@@ -1261,6 +1328,12 @@ export function RemoteLibrary({
           <Selection
             api={bulk}
             ids={chosen}
+            saves={saves.filter((save) => chosen.includes(save.id))}
+            onSelectAll={
+              chosen.length < Math.min(saves.length, REMOTE_BULK_MAX)
+                ? selectAll
+                : undefined
+            }
             folders={folders}
             tagsIn={tagsIn}
             onChanged={changedMany}

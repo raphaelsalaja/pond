@@ -1,3 +1,4 @@
+import { API_SAVE_TITLE_MAX } from "@pond/schema/api";
 import type { ApiFolder, ApiSave, ApiSaveText, ApiTag } from "@pond/schema/api";
 import { QuerySchema } from "@pond/schema/filters";
 import type { Query } from "@pond/schema/filters/types";
@@ -58,6 +59,9 @@ const RemoteIdSchema = z.string().min(1);
 const RemoteFolderListSchema = z.array(RemoteIdSchema).max(100).default([]);
 
 /** One organizing edit to one Save. Each kind maps to a route the server already validates. */
+/** The most characters a Save's name holds; the server refuses a longer one. */
+export const REMOTE_SAVE_TITLE_MAX = API_SAVE_TITLE_MAX;
+
 export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("folders"),
@@ -81,6 +85,12 @@ export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
     kind: z.literal("note"),
     id: RemoteIdSchema,
     note: z.string().max(8192).nullable(),
+  }),
+  /** Gives the Save a name. The server keeps it over names it fetches later. */
+  z.object({
+    kind: z.literal("title"),
+    id: RemoteIdSchema,
+    title: z.string().trim().min(1).max(REMOTE_SAVE_TITLE_MAX),
   }),
 ]);
 export type RemoteEditInput = z.input<typeof RemoteEditInputSchema>;
@@ -136,7 +146,7 @@ export const REMOTE_BULK_LIMITS_ERROR =
 
 /** Shown when an edit is outside what `RemoteEditInputSchema` accepts. */
 export const REMOTE_EDIT_LIMITS_ERROR =
-  "Pond can't send that change. A note holds up to 8,192 characters.";
+  "Pond can't send that change. A note holds up to 8,192 characters and a name up to 200.";
 
 export type RemoteFolder = ApiFolder;
 export type RemoteTag = ApiTag;
@@ -206,6 +216,16 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("folder.rename"), id: EntryId, name: FolderName }),
   /** Removes the folder and its subfolders. Their Saves stay in the Library, out of Trash. */
   z.object({ kind: z.literal("folder.delete"), id: EntryId }),
+  /**
+   * Puts the folder in another folder, or at the top level when `parentId` is null, before the
+   * sibling `beforeId` or last when that is left out. Its subfolders and Saves go with it.
+   */
+  z.object({
+    kind: z.literal("folder.move"),
+    id: EntryId,
+    parentId: EntryId.nullable(),
+    beforeId: EntryId.optional(),
+  }),
   z.object({ kind: z.literal("tag.rename"), from: TagName, to: TagName }),
   z.object({
     kind: z.literal("tag.merge"),
@@ -214,10 +234,16 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   }),
   /** Takes the tag off every Save. */
   z.object({ kind: z.literal("tag.delete"), name: TagName }),
+  /** Makes a tag that no Save has yet. */
+  z.object({ kind: z.literal("tag.create"), name: TagName }),
+  /** Makes a tag group with the tag's name and takes the tag off every Save. */
+  z.object({ kind: z.literal("tag.toGroup"), name: TagName }),
   z.object({ kind: z.literal("group.create"), name: TagName }),
   z.object({ kind: z.literal("group.rename"), from: TagName, to: TagName }),
   /** Removes the group and keeps its tags. */
   z.object({ kind: z.literal("group.delete"), name: TagName }),
+  /** Puts one group's tags in another and removes the first group. The tags stay. */
+  z.object({ kind: z.literal("group.merge"), from: TagName, to: TagName }),
   z.object({ kind: z.literal("group.add"), tag: TagName, group: TagName }),
   z.object({ kind: z.literal("group.remove"), tag: TagName, group: TagName }),
   /** A Smart Folder that holds every Save in a folder, with a tag, or matching rules. */

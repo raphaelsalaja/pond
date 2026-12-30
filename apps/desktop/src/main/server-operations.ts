@@ -12,19 +12,23 @@ import { tagsQueries } from "./ipc/queries/tags";
 /**
  * Every operation a Pond server answers at `/api/v2/operations`, named one by one. A server
  * never registers the app's whole list: that holds settings, other Libraries and permanent deletes.
- * None of these deletes a Save or a file for good. `folders.delete` does remove the folder, its
+ * None of these deletes a Save or a file for good. `tags.convertToGroup` takes its tag off every Save, as `tags.delete` does. `folders.delete` does remove the folder, its
  * subfolders and their rules for good; its Saves stay, or go to Trash when `trashContainedSaves` is true.
  */
 export const SERVER_OPERATIONS = [
+  "folders.move",
   "folders.create",
   "folders.rename",
   "folders.delete",
+  "tags.create",
   "tags.rename",
   "tags.merge",
   "tags.delete",
+  "tags.convertToGroup",
   "tagGroups.list",
   "tagGroups.create",
   "tagGroups.rename",
+  "tagGroups.merge",
   "tagGroups.delete",
   "tagGroups.addTags",
   "tagGroups.removeTag",
