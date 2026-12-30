@@ -250,6 +250,7 @@ export const queryOperationAccess = {
   "savedViews.rename": "review",
   "savedViews.renameBatch": "review",
   "savedViews.reorder": "review",
+  "savedViews.setRules": "review",
   "savedViews.update": "review",
   "saves.activateFont": "review",
   "saves.applyImageTransform": "review",

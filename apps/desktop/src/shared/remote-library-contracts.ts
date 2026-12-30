@@ -1,4 +1,6 @@
 import type { ApiFolder, ApiSave, ApiSaveText, ApiTag } from "@pond/schema/api";
+import { QuerySchema } from "@pond/schema/filters";
+import type { Query } from "@pond/schema/filters/types";
 import { z } from "zod";
 import type { OkResult } from "./query-contracts-shared";
 
@@ -143,6 +145,10 @@ export type RemoteTag = ApiTag;
 export interface RemoteView {
   id: string;
   name: string;
+  /** The Smart Folder's own rules, as the server stores them. */
+  query: Query;
+  /** True when it sits in a group, whose rules it also answers to. */
+  grouped: boolean;
 }
 
 /** A tag group and the tags in it. */
@@ -181,6 +187,15 @@ export const RemoteScopeSchema = z.discriminatedUnion("kind", [
 export type RemoteScope = z.infer<typeof RemoteScopeSchema>;
 
 /** A change to the Library's folders, tags, tag groups or Smart Folders, as the Remote Library window sends it. */
+/** The most characters a Smart Folder's rules hold as JSON; longer rules are refused, not cut. */
+export const REMOTE_RULES_MAX = 20_000;
+/** The schema the Library window's own Smart Folders pass, with a size limit. */
+const RemoteRulesSchema = z
+  .custom<Query>((value) => QuerySchema.safeParse(value).success)
+  /** Parsed again so only what the schema names is sent on. */
+  .transform((value) => QuerySchema.parse(value))
+  .refine((query) => JSON.stringify(query).length <= REMOTE_RULES_MAX);
+
 export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("folder.create"),
@@ -205,14 +220,21 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group.delete"), name: TagName }),
   z.object({ kind: z.literal("group.add"), tag: TagName, group: TagName }),
   z.object({ kind: z.literal("group.remove"), tag: TagName, group: TagName }),
-  /** A Smart Folder that holds every Save in a folder or with a tag. */
+  /** A Smart Folder that holds every Save in a folder, with a tag, or matching rules. */
   z.object({
     kind: z.literal("view.create"),
     name: FolderName,
     from: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("folder"), id: EntryId }),
       z.object({ kind: z.literal("tag"), name: TagName }),
+      z.object({ kind: z.literal("rules"), query: RemoteRulesSchema }),
     ]),
+  }),
+  /** Replaces a Smart Folder's rules and nothing else about it. */
+  z.object({
+    kind: z.literal("view.update"),
+    id: EntryId,
+    query: RemoteRulesSchema,
   }),
   z.object({ kind: z.literal("view.rename"), id: EntryId, name: FolderName }),
   /** Removes the Smart Folder and keeps its Saves. */
@@ -236,7 +258,7 @@ export const REMOTE_GROUPS_FRESH_MS = 60_000;
 
 /** Shown when a change is outside what `RemoteOrganizeInputSchema` accepts. */
 export const REMOTE_ORGANIZE_LIMITS_ERROR =
-  "Pond can't send that change. A name holds up to 200 characters.";
+  "Pond can't send that change. A name holds up to 200 characters. A Smart Folder's rules must be complete and not too long.";
 
 /** Shown when a folder name is outside what `RemoteCreateFolderInputSchema` accepts. */
 export const REMOTE_FOLDER_NAME_ERROR =

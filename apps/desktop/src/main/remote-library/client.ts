@@ -212,19 +212,31 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
         arguments: {
           name: change.name,
           kind: "smart_folder",
-          query: {
-            combinator: "and",
-            rules: [
-              change.from.kind === "folder"
-                ? { field: "folder", operator: "some", value: [change.from.id] }
-                : {
-                    field: "tags",
-                    operator: "some",
-                    value: [change.from.name],
-                  },
-            ],
-          },
+          query:
+            change.from.kind === "rules"
+              ? ApiJsonSchema.parse(change.from.query)
+              : {
+                  combinator: "and",
+                  rules: [
+                    change.from.kind === "folder"
+                      ? {
+                          field: "folder",
+                          operator: "some",
+                          value: [change.from.id],
+                        }
+                      : {
+                          field: "tags",
+                          operator: "some",
+                          value: [change.from.name],
+                        },
+                  ],
+                },
         },
+      };
+    case "view.update":
+      return {
+        operation: "savedViews.setRules",
+        arguments: { id: change.id, query: ApiJsonSchema.parse(change.query) },
       };
     case "view.rename":
       return {
@@ -779,6 +791,15 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
       const groups = await tagGroups(libraryId);
       if (groups.some((group) => group.name.trim().toLowerCase() === wanted)) {
         throw refuse("A tag group with that name already exists.");
+      }
+      return;
+    }
+    if (change.kind === "view.update") {
+      /** This window lists no groups, so a group's id here is not one the person chose; the server would change its rules all the same. */
+      const view = (await allViews()).find((entry) => entry.id === change.id);
+      if (!view) throw refuse("That Smart Folder is no longer on the server.");
+      if (view.kind === "group") {
+        throw refuse("Pond can't change a group's rules from here.");
       }
       return;
     }

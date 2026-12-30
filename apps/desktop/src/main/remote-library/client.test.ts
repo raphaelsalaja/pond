@@ -68,6 +68,12 @@ async function seed(id: string, title: string, savedAt: number) {
  * Folders, tags and Smart Folders list only Saves that finished saving, and a finished Save
  * needs its metadata file to be edited. A seeded Save has none, so it is marked finished only to be listed.
  */
+/** Rules that match the Saves with one tag. */
+const tagged = (name: string) => ({
+  combinator: "and" as const,
+  rules: [{ field: "tags" as const, operator: "some" as const, value: [name] }],
+});
+
 async function listable(id: string, finished: boolean) {
   (await getDb())
     .update(saves)
@@ -977,6 +983,99 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     ).rejects.toThrow("That Smart Folder is no longer on the server.");
     expect((await client.save("save-1")).folderIds).toContain(folder.id);
     await listable("save-1", false);
+  });
+
+  it("makes a Smart Folder from rules and replaces its rules, and nothing else, through the server", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const ids = async (id: string) =>
+      (await client.browse(libraryId, { kind: "view", id })).saves.map(
+        (save) => save.id,
+      );
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["basalt"],
+      remove: [],
+    });
+    await listable("save-1", true);
+
+    await client.organize(libraryId, {
+      kind: "view.create",
+      name: "Dark Stone",
+      from: { kind: "rules", query: tagged("basalt") },
+    });
+    const made = (await client.views()).find(
+      (view) => view.name === "Dark Stone",
+    );
+    if (!made) throw new Error("The Smart Folder wasn't made");
+    expect(made).toMatchObject({ kind: "smart_folder", parentId: null });
+    expect(made.query).toMatchObject(tagged("basalt"));
+    expect(await ids(made.id)).toEqual(["save-1"]);
+
+    await client.organize(libraryId, {
+      kind: "view.update",
+      id: made.id,
+      query: tagged("no save has this"),
+    });
+    const [after] = await client.views();
+    expect(after).toMatchObject({
+      id: made.id,
+      name: "Dark Stone",
+      kind: "smart_folder",
+      parentId: null,
+      sortKey: made.sortKey,
+      sortDir: made.sortDir,
+    });
+    expect(after?.query).toMatchObject(tagged("no save has this"));
+    expect(await ids(made.id)).toEqual([]);
+
+    /** The server checks the rules itself, and answers a view it doesn't have as an error. */
+    for (const query of [
+      { combinator: "xor", rules: [] },
+      "everything",
+      null,
+    ]) {
+      const refused = await call("/preview", {
+        operation: "savedViews.setRules",
+        arguments: { id: made.id, query },
+      });
+      expect(refused.status).not.toBe(200);
+    }
+    await expect(
+      client.organize(libraryId, {
+        kind: "view.update",
+        id: "missing",
+        query: tagged("basalt"),
+      }),
+    ).rejects.toThrow("That Smart Folder is no longer on the server.");
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, {
+        kind: "view.update",
+        id: made.id,
+        query: tagged("basalt"),
+      }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.organize("another-library", {
+        kind: "view.update",
+        id: made.id,
+        query: tagged("basalt"),
+      }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    expect((await client.views())[0]?.query).toMatchObject(
+      tagged("no save has this"),
+    );
+
+    await client.organize(libraryId, { kind: "view.delete", id: made.id });
+    await listable("save-1", false);
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: [],
+      remove: ["basalt"],
+    });
   });
 
   it("never merges on a rename, and merges only into another tag that exists", async () => {

@@ -446,6 +446,96 @@ exports.run = async (ctx) => {
   await ctx.wait(600);
   await ctx.shot("13-smart-folder", on);
 
+  /** A Smart Folder made from rules, with the rule editor the Library window uses. */
+  const OPEN_DIALOG = '[role="dialog"]:not([data-closed])';
+  const fillRule = (selector, value) =>
+    ctx.eval(
+      `(() => {
+        const input = document.querySelector(${JSON.stringify(`${OPEN_DIALOG} ${selector}`)});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`,
+      on,
+    );
+  const confirmRules = (label) =>
+    ctx.eval(
+      `[...document.querySelectorAll(${JSON.stringify(`${OPEN_DIALOG} button`)})].find((entry) => entry.textContent.trim() === "${label}").click()`,
+      on,
+    );
+  const rulesOf = async (name) =>
+    JSON.stringify(
+      (await serverViews(port)).find((view) => view.name === name)?.query ??
+        null,
+    );
+  const showsSaves = (count) =>
+    ctx.waitFor(
+      () =>
+        ctx.eval(
+          `document.querySelectorAll('ul[aria-label="Saves"] li').length === ${count} && !document.querySelector(${JSON.stringify(OPEN_DIALOG)})`,
+          on,
+        ),
+      10_000,
+    );
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button')].find((entry) => entry.textContent.trim() === "New Smart Folder").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    `${OPEN_DIALOG} input[aria-label="Name Value"]`,
+    10_000,
+    on,
+  );
+  await fillRule("input:not([aria-label])", "Green");
+  await fillRule('input[aria-label="Name Value"]', "moss");
+  await ctx.wait(500);
+  await ctx.shot("13-new-smart-folder", on);
+  await confirmRules("Create");
+  await ctx.waitFor(
+    async () => (await rulesOf("Green")).includes('"moss"'),
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button[aria-pressed]')].some((entry) => entry.textContent.trim() === "Green")`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button[aria-pressed]')].find((entry) => entry.textContent.trim() === "Green").click()`,
+    on,
+  );
+  await showsSaves(1);
+
+  /** Edit its rules: the list follows what the server now says matches. */
+  await pick("Actions for Smart Folder Green", "Edit Rules");
+  await ctx.waitFor(
+    `${OPEN_DIALOG} input[aria-label="Name Value"]`,
+    10_000,
+    on,
+  );
+  await fillRule('input[aria-label="Name Value"]', "o");
+  await ctx.wait(500);
+  await ctx.shot("13-edit-rules", on);
+  await confirmRules("Save");
+  await ctx.waitFor(
+    async () => (await rulesOf("Green")).includes('"value":"o"'),
+    10_000,
+  );
+  const withO = (await serverSavesList(port)).filter((save) =>
+    (save.title ?? "").toLowerCase().includes("o"),
+  ).length;
+  await showsSaves(withO);
+  await ctx.wait(600);
+  await ctx.shot("13-rules-edited", on);
+  /** Back to the folder's Smart Folder, where the next steps select Saves. */
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Smart Folders"] button[aria-pressed]')].find((entry) => entry.textContent.trim() === "Mood").click()`,
+    on,
+  );
+  await showsSaves(inMoodboard);
+
   /** Several Saves selected with Shift, then tagged in one edit. */
   const clickCard = (index, shiftKey) =>
     ctx.eval(

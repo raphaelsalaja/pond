@@ -1,8 +1,10 @@
+import type { JsonValue } from "@pond/schema/json";
 import { describe, expect, it } from "vitest";
 import {
   REMOTE_BULK_MAX,
   REMOTE_FOLDER_NAME_MAX,
   RemoteBulkEditInputSchema,
+  REMOTE_RULES_MAX,
   RemoteOrganizeInputSchema,
   RemoteScopeSchema,
 } from "./remote-library-contracts";
@@ -117,6 +119,70 @@ describe("a change the Remote Library window sends", () => {
 function ids(count: number) {
   return Array.from({ length: count }, (_, index) => `save-${index}`);
 }
+
+const createView = (query: JsonValue) =>
+  RemoteOrganizeInputSchema.safeParse({
+    kind: "view.create",
+    name: "Quays",
+    from: { kind: "rules", query },
+  });
+const updateView = (query: JsonValue, id = "view-1") =>
+  RemoteOrganizeInputSchema.safeParse({ kind: "view.update", id, query });
+
+describe("a Smart Folder's rules from the Remote Library window", () => {
+  const rules = {
+    combinator: "and",
+    rules: [{ field: "title", operator: "contains", value: "quay" }],
+  };
+  it("takes rules the Library window's own schema passes, and sends on only what it names", () => {
+    expect(createView(rules).success).toBe(true);
+    expect(updateView(rules).success).toBe(true);
+    const nested = {
+      combinator: "or",
+      not: true,
+      rules: [rules, { field: "rating", operator: "gte", value: 4 }],
+    };
+    expect(updateView(nested).success).toBe(true);
+    const padded = updateView({ ...rules, extra: "dropped" });
+    expect(padded.success && padded.data).toEqual({
+      kind: "view.update",
+      id: "view-1",
+      query: rules,
+    });
+  });
+
+  it("refuses rules that aren't rules, an unknown field, rules too long to send and an empty id", () => {
+    const refused: ReadonlyArray<JsonValue> = [
+      null,
+      "everything",
+      { combinator: "xor", rules: [] },
+      { combinator: "and" },
+      {
+        combinator: "and",
+        rules: [{ field: "password", operator: "eq", value: "x" }],
+      },
+      {
+        combinator: "and",
+        rules: [{ field: "title", operator: "matches", value: "x" }],
+      },
+      {
+        combinator: "and",
+        rules: [
+          {
+            field: "title",
+            operator: "contains",
+            value: "a".repeat(REMOTE_RULES_MAX),
+          },
+        ],
+      },
+    ];
+    for (const query of refused) {
+      expect(createView(query).success).toBe(false);
+      expect(updateView(query).success).toBe(false);
+    }
+    expect(updateView(rules, "").success).toBe(false);
+  });
+});
 
 describe("an edit to several Saves the Remote Library window sends", () => {
   it("takes up to the most Saves one edit changes, and no more", () => {
