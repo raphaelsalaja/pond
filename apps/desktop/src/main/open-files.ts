@@ -3,6 +3,7 @@ import log from "electron-log/main.js";
 import { IPC } from "../shared/constants";
 import type { OpenFilesPayload } from "../shared/open-files-contracts";
 import type { LibrarySavePath } from "./core/open-file-routing";
+import { inShownLibrary } from "./core/open-library";
 import { savesRoot, trashRoot } from "./paths";
 
 let pendingPaths: Array<string> = [];
@@ -62,7 +63,8 @@ export async function flushOpenFiles(deps: FlushOpenFilesDeps): Promise<void> {
     }
     if (isMarkdownOpenPath(path)) {
       try {
-        const opened = await openMarkdown(path);
+        /** The file becomes a Save in the Library the window shows, whichever opens while it is written. */
+        const opened = await inShownLibrary(() => openMarkdown(path));
         payload.open ??= {
           id: opened.id,
           existingDuplicate: opened.duplicate || undefined,

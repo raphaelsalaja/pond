@@ -14,10 +14,12 @@ import { requestNative } from "../native/client";
 import { startNativeServer, stopNativeServer } from "../native/server";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { createTrayController } from "../tray-controller";
+import { createCaptureQueue } from "./capture-queue";
 import {
   resumeLibraryTransfers,
   stopLibraryTransfers,
 } from "./library-transfers";
+import { createMutationQueue } from "./mutation-queue";
 import {
   createLockPassword,
   currentLibraryKey,
@@ -101,7 +103,7 @@ describe.skipIf(!nativeAvailable())(
       }
     });
 
-    it("answers a native socket request in no Library, after the socket was opened from one", async () => {
+    it("answers a native socket request in the Library shown now, after the socket was opened from another", async () => {
       const path =
         process.platform === "win32"
           ? String.raw`\\.\pipe\pond-boundaries-${process.pid}`
@@ -120,7 +122,7 @@ describe.skipIf(!nativeAvailable())(
         await switchLibrary();
         await requestNative(path, { type: "hello" }, 5000);
 
-        expect(seen).toEqual([null]);
+        expect(seen).toEqual([next]);
       } finally {
         await stopNativeServer(server);
       }
@@ -206,6 +208,46 @@ describe.skipIf(!nativeAvailable())(
       } finally {
         lockNotesNow();
       }
+    });
+
+    it("runs each queued edit in the Library of whoever queued it", async () => {
+      const queue = createMutationQueue();
+      const seen: Array<string | null> = [];
+
+      const outside = queue.run(async () => {
+        seen.push(entered());
+      });
+      const inside = inOpenLibrary(() =>
+        queue.run(async () => {
+          seen.push(entered());
+        }),
+      );
+      await Promise.all([outside, inside]);
+
+      expect(seen).toEqual([null, first]);
+    });
+
+    it("runs a queued capture in the Library that accepted it", async () => {
+      const seen: Array<string | null> = [];
+      const queue = createCaptureQueue({
+        root: () => first,
+        process: async (_item, _metadata, id) => {
+          seen.push(entered());
+          return { id };
+        },
+        transfer: async (operation) => operation(),
+      });
+
+      await inOpenLibrary(() =>
+        queue.accept({
+          id: "capture",
+          metadata: { tags: [], folderIds: [] },
+          items: [{ kind: "url", url: "https://example.com/one" }],
+        }),
+      );
+      await queue.idle();
+
+      expect(seen).toEqual([first]);
     });
 
     it("runs a window's call in the Library shown now, when its listener was made in another", async () => {
