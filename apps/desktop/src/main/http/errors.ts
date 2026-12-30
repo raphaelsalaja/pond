@@ -22,6 +22,9 @@ const STATUS = {
   library_mismatch: 409,
   stale_preview: 409,
   library_unavailable: 409,
+  library_busy: 409,
+  library_not_found: 404,
+  library_held: 409,
   internal: 500,
 } satisfies Record<ApiErrorCode, ContentfulStatusCode>;
 

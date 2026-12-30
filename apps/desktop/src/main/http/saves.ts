@@ -26,7 +26,7 @@ import { readLibraryMedia } from "../core/storage/library-media-storage";
 import { PondError } from "../lib/pond-error";
 import { fileChunks, webByteStream } from "../lib/web-stream";
 import { saveFile } from "../paths";
-import { apiRuntime, requireLibrary } from "./api-runtime";
+import { apiRuntime, inLibrary, requireLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
 import {
   apiSavesByIds,
@@ -122,55 +122,56 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
 
   routes.on(["GET", "POST"], "/get", async (c) => {
     const params = ApiSavesGetParamsSchema.parse(await readParams(c));
-    requireLibrary(runtime, params.libraryId);
-    const limit = Math.min(Number(params.limit ?? 200), 1000);
-    const offset = Math.max(Number(params.offset ?? 0), 0);
-    const includeDeleted =
-      params.includeDeleted === "true" || params.includeDeleted === true;
-    const ids = Array.isArray(params.ids)
-      ? params.ids
-      : (params.ids?.split(",").filter(Boolean) ?? []);
-    const source = params.source
-      ? SOURCES.find((entry) => entry === params.source)
-      : undefined;
-    const wholeLibrary =
-      !ids.length && !params.source && !params.folderId && !params.tag;
-    const data = await selectApiSaves(runtime, {
-      where: and(
-        includeDeleted
-          ? undefined
-          : wholeLibrary
-            ? await livePageFilter(runtime)
-            : isNull(saves.deletedAt),
-        ids.length ? inArray(saves.id, ids) : undefined,
-        params.source
-          ? source
-            ? eq(saves.source, source)
-            : sql`0`
-          : undefined,
-        /** The same Saves the folder and tag counts of `/library/folders` and `/library/tags` cover, whatever their status. */
-        params.folderId
-          ? sql`${saves.id} in (select sf.save_id from save_folders sf where sf.folder_id = ${params.folderId})`
-          : undefined,
-        params.tag
-          ? sql`exists (select 1 from json_each(${saves.tags}) where value = ${params.tag})`
-          : undefined,
-      ),
-      limit,
-      offset,
-    });
-    return c.json({
-      status: "success",
-      data,
-      meta: {
+    return inLibrary(runtime, params.libraryId, "read", async () => {
+      const limit = Math.min(Number(params.limit ?? 200), 1000);
+      const offset = Math.max(Number(params.offset ?? 0), 0);
+      const includeDeleted =
+        params.includeDeleted === "true" || params.includeDeleted === true;
+      const ids = Array.isArray(params.ids)
+        ? params.ids
+        : (params.ids?.split(",").filter(Boolean) ?? []);
+      const source = params.source
+        ? SOURCES.find((entry) => entry === params.source)
+        : undefined;
+      const wholeLibrary =
+        !ids.length && !params.source && !params.folderId && !params.tag;
+      const data = await selectApiSaves(runtime, {
+        where: and(
+          includeDeleted
+            ? undefined
+            : wholeLibrary
+              ? await livePageFilter(runtime)
+              : isNull(saves.deletedAt),
+          ids.length ? inArray(saves.id, ids) : undefined,
+          params.source
+            ? source
+              ? eq(saves.source, source)
+              : sql`0`
+            : undefined,
+          /** The same Saves the folder and tag counts of `/library/folders` and `/library/tags` cover, whatever their status. */
+          params.folderId
+            ? sql`${saves.id} in (select sf.save_id from save_folders sf where sf.folder_id = ${params.folderId})`
+            : undefined,
+          params.tag
+            ? sql`exists (select 1 from json_each(${saves.tags}) where value = ${params.tag})`
+            : undefined,
+        ),
         limit,
         offset,
-        count: data.length,
-        hasMore: data.length === limit,
-        /** Names the folder or tag the list was narrowed to, so a client can tell this server took the filter. */
-        folderId: params.folderId || undefined,
-        tag: params.tag || undefined,
-      },
+      });
+      return c.json({
+        status: "success",
+        data,
+        meta: {
+          limit,
+          offset,
+          count: data.length,
+          hasMore: data.length === limit,
+          /** Names the folder or tag the list was narrowed to, so a client can tell this server took the filter. */
+          folderId: params.folderId || undefined,
+          tag: params.tag || undefined,
+        },
+      });
     });
   });
 
@@ -283,92 +284,99 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
         "Pass up to 1000 comma-separated Save ids as ?ids=.",
       );
     }
-    requireLibrary(runtime, c.req.query("libraryId"));
-    const db = await runtime.getDb();
-    const counts = await db
-      .select({
-        saveId: tasks.saveId,
-        pending: sql<number>`sum(${tasks.status} in ('pending', 'deferred', 'running'))`,
-        failed: sql<number>`sum(${tasks.status} in ('dead', 'blocked'))`,
-      })
-      .from(tasks)
-      .where(inArray(tasks.saveId, ids))
-      .groupBy(tasks.saveId);
-    const byId = new Map(counts.map((row) => [row.saveId, row]));
-    const data: Array<ApiSaveState> = (
-      await apiSavesByIds(runtime, ids, { includeDeleted: true })
-    ).map((save) => ({
-      id: save.id,
-      status: save.status,
-      deleted: save.deletedAt !== null,
-      pendingTasks: Number(byId.get(save.id)?.pending ?? 0),
-      failedTasks: Number(byId.get(save.id)?.failed ?? 0),
-      thumbnail: save.thumbnail,
-      text: save.text,
-    }));
-    return c.json({ status: "success", data });
+    return inLibrary(runtime, c.req.query("libraryId"), "read", async () => {
+      const db = await runtime.getDb();
+      const counts = await db
+        .select({
+          saveId: tasks.saveId,
+          pending: sql<number>`sum(${tasks.status} in ('pending', 'deferred', 'running'))`,
+          failed: sql<number>`sum(${tasks.status} in ('dead', 'blocked'))`,
+        })
+        .from(tasks)
+        .where(inArray(tasks.saveId, ids))
+        .groupBy(tasks.saveId);
+      const byId = new Map(counts.map((row) => [row.saveId, row]));
+      const data: Array<ApiSaveState> = (
+        await apiSavesByIds(runtime, ids, { includeDeleted: true })
+      ).map((save) => ({
+        id: save.id,
+        status: save.status,
+        deleted: save.deletedAt !== null,
+        pendingTasks: Number(byId.get(save.id)?.pending ?? 0),
+        failedTasks: Number(byId.get(save.id)?.failed ?? 0),
+        thumbnail: save.thumbnail,
+        text: save.text,
+      }));
+      return c.json({ status: "success", data });
+    });
   });
 
   routes.post("/tags", async (c) => {
     const parsed = ApiEditTagsRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
     const { ids, add, remove, libraryId } = parsed.data;
-    requireLibrary(runtime, libraryId);
-    await requireSaves(runtime, ids);
-    const data = await editedCount(
-      ids,
-      (read) => tagsOf(runtime, read),
-      async () => {
-        if (add.length) {
-          await bulkEdit({
-            ids,
-            operation: { kind: "tags", tags: add, mode: "add" },
-          });
-        }
-        if (remove.length) {
-          await bulkEdit({
-            ids,
-            operation: { kind: "tags", tags: remove, mode: "remove" },
-          });
-        }
-      },
-    );
-    return c.json({ status: "success", data });
+    return inLibrary(runtime, libraryId, "edit", async () => {
+      await requireSaves(runtime, ids);
+      const data = await editedCount(
+        ids,
+        (read) => tagsOf(runtime, read),
+        async () => {
+          if (add.length) {
+            await bulkEdit({
+              ids,
+              operation: { kind: "tags", tags: add, mode: "add" },
+            });
+          }
+          if (remove.length) {
+            await bulkEdit({
+              ids,
+              operation: { kind: "tags", tags: remove, mode: "remove" },
+            });
+          }
+        },
+      );
+      return c.json({ status: "success", data });
+    });
   });
 
   routes.post("/folders", async (c) => {
     const parsed = ApiEditFoldersRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
     const { ids, add, remove, libraryId } = parsed.data;
-    requireLibrary(runtime, libraryId);
-    await requireSaves(runtime, ids);
-    const named = [...new Set([...add, ...remove])];
-    const known = new Set(
-      named.length
-        ? (
-            await (
-              await runtime.getDb()
-            )
-              .select({ id: folders.id })
-              .from(folders)
-              .where(inArray(folders.id, named))
-          ).map((folder) => folder.id)
-        : [],
-    );
-    const unknown = named.filter((id) => !known.has(id));
-    if (unknown.length) {
-      throw new PondError(
-        "folder_not_found",
-        `No folder has the id ${unknown.join(", ")}.`,
+    return inLibrary(runtime, libraryId, "edit", async () => {
+      await requireSaves(runtime, ids);
+      const named = [...new Set([...add, ...remove])];
+      const known = new Set(
+        named.length
+          ? (
+              await (
+                await runtime.getDb()
+              )
+                .select({ id: folders.id })
+                .from(folders)
+                .where(inArray(folders.id, named))
+            ).map((folder) => folder.id)
+          : [],
       );
-    }
-    const data = await editedCount(
-      ids,
-      (read) => foldersOf(runtime, read),
-      () =>
-        runtime.assignFolders({ saveIds: ids, addIds: add, removeIds: remove }),
-    );
-    return c.json({ status: "success", data });
+      const unknown = named.filter((id) => !known.has(id));
+      if (unknown.length) {
+        throw new PondError(
+          "folder_not_found",
+          `No folder has the id ${unknown.join(", ")}.`,
+        );
+      }
+      const data = await editedCount(
+        ids,
+        (read) => foldersOf(runtime, read),
+        () =>
+          runtime.assignFolders({
+            saveIds: ids,
+            addIds: add,
+            removeIds: remove,
+          }),
+      );
+      return c.json({ status: "success", data });
+    });
   });
 
   for (const [path, kind] of [
@@ -378,26 +386,28 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
     routes.post(path, async (c) => {
       const parsed = ApiSaveIdsRequestSchema.safeParse(await c.req.json());
       if (!parsed.success) return invalidRequest(c, parsed.error);
-      requireLibrary(runtime, parsed.data.libraryId);
-      await requireSaves(runtime, parsed.data.ids);
-      const data = await bulkEdit({
-        ids: parsed.data.ids,
-        operation: { kind },
+      return inLibrary(runtime, parsed.data.libraryId, "edit", async () => {
+        await requireSaves(runtime, parsed.data.ids);
+        const data = await bulkEdit({
+          ids: parsed.data.ids,
+          operation: { kind },
+        });
+        return c.json({ status: "success", data });
       });
-      return c.json({ status: "success", data });
     });
   }
 
   routes.post("/note", async (c) => {
     const parsed = ApiNoteRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    requireLibrary(runtime, parsed.data.libraryId);
-    await requireSaves(runtime, [parsed.data.id]);
-    const data = await bulkEdit({
-      ids: [parsed.data.id],
-      operation: { kind: "notes", notes: parsed.data.note },
+    return inLibrary(runtime, parsed.data.libraryId, "edit", async () => {
+      await requireSaves(runtime, [parsed.data.id]);
+      const data = await bulkEdit({
+        ids: [parsed.data.id],
+        operation: { kind: "notes", notes: parsed.data.note },
+      });
+      return c.json({ status: "success", data });
     });
-    return c.json({ status: "success", data });
   });
 
   routes.post("/title", async (c) => {
@@ -415,25 +425,27 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
   routes.post("/rating", async (c) => {
     const parsed = ApiRatingRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    requireLibrary(runtime, parsed.data.libraryId);
-    await requireSaves(runtime, parsed.data.ids);
-    const data = await bulkEdit({
-      ids: parsed.data.ids,
-      operation: { kind: "rating", rating: parsed.data.rating },
+    return inLibrary(runtime, parsed.data.libraryId, "edit", async () => {
+      await requireSaves(runtime, parsed.data.ids);
+      const data = await bulkEdit({
+        ids: parsed.data.ids,
+        operation: { kind: "rating", rating: parsed.data.rating },
+      });
+      return c.json({ status: "success", data });
     });
-    return c.json({ status: "success", data });
   });
 
   routes.post("/favorite", async (c) => {
     const parsed = ApiFavoriteRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    requireLibrary(runtime, parsed.data.libraryId);
-    await requireSaves(runtime, parsed.data.ids);
-    const data = await bulkEdit({
-      ids: parsed.data.ids,
-      operation: { kind: "favorite", favorite: parsed.data.favorite },
+    return inLibrary(runtime, parsed.data.libraryId, "edit", async () => {
+      await requireSaves(runtime, parsed.data.ids);
+      const data = await bulkEdit({
+        ids: parsed.data.ids,
+        operation: { kind: "favorite", favorite: parsed.data.favorite },
+      });
+      return c.json({ status: "success", data });
     });
-    return c.json({ status: "success", data });
   });
 
   routes.onError(handleApiError);
