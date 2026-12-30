@@ -11,6 +11,8 @@ import type { LibraryFingerprintWorker } from "./library-fingerprint-worker";
 /** The open Library's worker. Each Library that is open gets its own. */
 let worker: LibraryFingerprintWorker | null = null;
 let started = false;
+/** Counts starts, so one that was stopped while its Library opened makes no worker. */
+let generation = 0;
 let thermal: ThermalState = "unknown";
 
 function onThermalStateChange(event: { state: ThermalState }): void {
@@ -38,6 +40,7 @@ export function kickFingerprintWorker(): void {
 export async function startFingerprintWorker(): Promise<void> {
   if (started) return;
   started = true;
+  const current = generation;
   thermal =
     process.platform === "darwin"
       ? powerMonitor.getCurrentThermalState()
@@ -49,8 +52,7 @@ export async function startFingerprintWorker(): Promise<void> {
   }
   /** The Library is read once, here: the worker stays with it until it is stopped. */
   const library = await currentLibrary();
-  /** Stopped while the Library was opening. */
-  if (!started) return;
+  if (current !== generation) return;
   if (binariesAvailable().ffmpeg) clearUnavailableFingerprints(library.db.$raw);
   worker = createLibraryFingerprintWorker({
     library,
@@ -61,6 +63,7 @@ export async function startFingerprintWorker(): Promise<void> {
 
 export function stopFingerprintWorker(): void {
   started = false;
+  generation += 1;
   worker?.stop();
   worker = null;
   powerMonitor.off("on-ac", kickFingerprintWorker);
