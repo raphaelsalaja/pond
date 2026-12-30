@@ -433,6 +433,38 @@ export function fakeApi() {
           count: 0,
         });
       }
+      if (input.kind === "folder.move") {
+        /** The server's checks, in its order and its words. */
+        const moved = folderList.find((entry) => entry.id === input.id);
+        if (!moved) return { ok: false, error: "Folder no longer exists." };
+        const above = new Set([input.id]);
+        for (let parent = input.parentId; parent;) {
+          if (above.has(parent)) {
+            return { ok: false, error: "A folder cannot contain itself." };
+          }
+          above.add(parent);
+          const at = parent;
+          const row = folderList.find((entry) => entry.id === at);
+          if (!row) {
+            return { ok: false, error: "Destination folder no longer exists." };
+          }
+          parent = row.parentId;
+        }
+        const rest = folderList.filter((entry) => entry.id !== input.id);
+        const before = input.beforeId
+          ? rest.findIndex(
+              (entry) =>
+                entry.id === input.beforeId &&
+                entry.parentId === input.parentId,
+            )
+          : rest.length;
+        if (before < 0) {
+          return { ok: false, error: "The destination changed. Try again." };
+        }
+        moved.parentId = input.parentId;
+        rest.splice(before, 0, moved);
+        folderList.splice(0, folderList.length, ...rest);
+      }
       if (input.kind === "folder.rename") {
         const folder = folderList.find((entry) => entry.id === input.id);
         if (folder) folder.name = input.name;

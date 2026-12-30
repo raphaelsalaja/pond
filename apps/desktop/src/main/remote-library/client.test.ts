@@ -650,6 +650,107 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     );
   });
 
+  it("moves a folder into another, back out, and among its siblings", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const made = [];
+    for (const name of ["Move A", "Move B", "Move C"]) {
+      made.push(await client.createFolder(libraryId, name));
+    }
+    const [a, b, c] = made;
+    if (!a || !b || !c) throw new Error("Three folders are needed");
+    const mine = new Set(made.map((folder) => folder.id));
+    /** These three as the server lists them: their order, and what each is in. */
+    const listed = async () =>
+      (await client.folders()).flatMap((folder) =>
+        mine.has(folder.id) ? [`${folder.name} in ${folder.parentId}`] : [],
+      );
+    const move = (id: string, parentId: string | null, beforeId?: string) =>
+      client.organize(libraryId, {
+        kind: "folder.move",
+        id,
+        parentId,
+        beforeId,
+      });
+
+    await move(c.id, null, a.id);
+    expect(await listed()).toEqual([
+      "Move C in null",
+      "Move A in null",
+      "Move B in null",
+    ]);
+    await move(c.id, null);
+    expect(await listed()).toEqual([
+      "Move A in null",
+      "Move B in null",
+      "Move C in null",
+    ]);
+
+    await move(b.id, a.id);
+    expect(await listed()).toContain(`Move B in ${a.id}`);
+    /** A Save filed in the moved folder stays filed in it. */
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [b.id],
+      remove: [],
+    });
+    await move(b.id, null);
+    expect(await listed()).toContain("Move B in null");
+    expect((await client.save("save-1")).folderIds).toContain(b.id);
+
+    /** The server refuses a folder inside itself or its subfolder, a missing folder and a stale place. */
+    await move(b.id, a.id);
+    await expect(move(a.id, b.id)).rejects.toThrow(
+      "A folder cannot contain itself.",
+    );
+    await expect(move(a.id, a.id)).rejects.toThrow(
+      "A folder cannot contain itself.",
+    );
+    await expect(move("no-such-folder", null)).rejects.toThrow(
+      "Folder no longer exists.",
+    );
+    await expect(move(c.id, "no-such-folder")).rejects.toThrow(
+      "Destination folder no longer exists.",
+    );
+    await expect(move(c.id, null, b.id)).rejects.toThrow(
+      "The destination changed. Try again.",
+    );
+    expect(await listed()).toContain(`Move B in ${a.id}`);
+
+    /** A wrong token or another Library moves nothing. */
+    const before = await listed();
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, {
+        kind: "folder.move",
+        id: b.id,
+        parentId: null,
+      }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.organize("another-library", {
+        kind: "folder.move",
+        id: b.id,
+        parentId: null,
+      }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    expect(await listed()).toEqual(before);
+
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [],
+      remove: [b.id],
+    });
+    for (const folder of [a, c]) {
+      await client.organize(libraryId, {
+        kind: "folder.delete",
+        id: folder.id,
+      });
+    }
+  });
+
   it("renames, merges, groups and removes tags", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
