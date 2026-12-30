@@ -74,7 +74,7 @@ The routes are the [Local API](https://github.com/raphaelsalaja/pond/wiki/Local-
 
 Edits (tags, folders, trash, notes) use the same `POST /api/v2/saves/*` routes as the Local API. Requests that pass a `libraryId` are refused with `library_mismatch` if it isn't the served Library's. The server stays on the Library it started with: `/api/v2/library/switch` and `/api/v2/library/recent` aren't served.
 
-`GET` or `POST /api/v2/saves/get` also takes `folderId` (Saves filed directly in that folder) or `tag` (Saves with that tag, spelled as stored), and lists them whatever their status.
+`GET` or `POST /api/v2/saves/get` also takes `folderId` (Saves filed directly in that folder) or `tag` (Saves with that tag, spelled as stored), and lists them whatever their status; the answer's `meta` names the `folderId` or `tag` it was narrowed to.
 
 `/api/v2/operations` answers a short, fixed list on a server: today `folders.create`, `folders.rename`, `folders.delete`, `tags.rename`, `tags.merge`, `tags.delete`, and `tagGroups.list`, `create`, `rename`, `delete`, `addTags` and `removeTag`, and `savedViews.create`, `rename` and `delete` for Smart Folders. None deletes a Save or a file for good. `folders.delete` removes the folder and its subfolders for good and keeps their Saves, unless `trashContainedSaves` is true, which moves them to Trash. Removing a tag takes it off every Save and keeps the Saves. Preview it with `POST /api/v2/operations/preview`, then run it with the token the preview returns. Settings, other Libraries and permanent deletes are never on the list.
 

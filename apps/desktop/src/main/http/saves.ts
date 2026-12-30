@@ -166,6 +166,9 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
         offset,
         count: data.length,
         hasMore: data.length === limit,
+        /** Names the folder or tag the list was narrowed to, so a client can tell this server took the filter. */
+        folderId: params.folderId || undefined,
+        tag: params.tag || undefined,
       },
     });
   });

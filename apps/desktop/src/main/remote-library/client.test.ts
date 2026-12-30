@@ -1213,6 +1213,7 @@ function scripted(
   asked: Array<Asked>,
   answer: (request: Asked) => JsonValue,
   fails: (request: Asked) => boolean = () => false,
+  meta: JsonValue = {},
 ): typeof fetch {
   return async (input, init) => {
     const request = {
@@ -1229,7 +1230,7 @@ function scripted(
           { status: 500, headers: { "content-type": "application/json" } },
         )
       : new Response(
-          JSON.stringify({ status: "success", data: answer(request) }),
+          JSON.stringify({ status: "success", data: answer(request), meta }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
   };
@@ -1241,7 +1242,9 @@ describe("remote Library client lists", () => {
       listed(`save-${index}`, { folderIds: ["folder-1"] }),
     );
     const asked: Array<Asked> = [];
-    const fetcher = scripted(asked, () => full);
+    const fetcher = scripted(asked, () => full, undefined, {
+      folderId: "folder-1",
+    });
     const client = createRemoteLibraryClient({
       address: "http://pond.example.com:41620",
       token: SERVER_TOKEN,
@@ -1263,6 +1266,41 @@ describe("remote Library client lists", () => {
         },
       },
     ]);
+  });
+
+  it("isn't fooled by an older server whose first page happens to sit in the folder", async () => {
+    const full = Array.from({ length: REMOTE_BROWSE_LIMIT }, (_, index) =>
+      listed(`save-${index}`, { folderIds: ["folder-1"] }),
+    );
+    const asked: Array<Asked> = [];
+    /** It ignores the filter, so nothing in its answer names the folder. */
+    const fetcher = scripted(asked, ({ path }) =>
+      path === "/saves/get"
+        ? full
+        : {
+            ids: ["save-0"],
+            saves: [listed("save-0", { folderIds: ["folder-1"] })],
+            total: 1,
+            nextCursor: null,
+            libraryId: "lib-1",
+            revision: 1,
+          },
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    const page = await client.browse("lib-1", {
+      kind: "folder",
+      id: "folder-1",
+    });
+    expect(asked.map((request) => request.path)).toEqual([
+      "/saves/get",
+      "/library/query",
+    ]);
+    expect(page.saves.map((save) => save.id)).toEqual(["save-0"]);
+    expect(page.hasMore).toBe(false);
   });
 
   it("asks an older server, which lists every Save, the way it understands", async () => {
