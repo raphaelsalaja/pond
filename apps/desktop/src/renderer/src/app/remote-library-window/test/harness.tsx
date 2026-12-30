@@ -1,4 +1,5 @@
 import type { ApiSave } from "@pond/schema/api";
+import type { Query } from "@pond/schema/filters/types";
 import { normalizeLabelName } from "@pond/schema/label-name";
 import type {
   RemoteFolder,
@@ -50,7 +51,11 @@ export function remoteSave(id: string, title: string, url: string): ApiSave {
 export interface FakeView {
   id: string;
   name: string;
-  from: { kind: "folder"; id: string } | { kind: "tag"; name: string };
+  from:
+    | { kind: "folder"; id: string }
+    | { kind: "tag"; name: string }
+    | { kind: "rules"; query: Query };
+  grouped?: boolean;
 }
 
 /** Stands in for the preload bridge, with a server holding one Save. */
@@ -106,6 +111,18 @@ export function fakeApi() {
    * What the server lists for a folder, a tag or a fixed list. Its fixed lists come from the
    * Library query, which leaves out Saves still being fetched, except in Trash.
    */
+  /** Enough of the server's matching for these tests: finished Saves whose name contains every "Name contains" rule. */
+  const matching = (query: Query): Array<ApiSave> =>
+    stored.filter((save) =>
+      query.rules.every(
+        (rule) =>
+          !("field" in rule) ||
+          rule.field !== "title" ||
+          (save.title ?? "")
+            .toLowerCase()
+            .includes(String(rule.value).toLowerCase()),
+      ),
+    );
   const listedIn = (
     from: Exclude<RemoteScope, { kind: "view" }>,
   ): Array<ApiSave> => {
@@ -167,7 +184,11 @@ export function fakeApi() {
           ? viewList.find((view) => view.id === scope.id)?.from
           : scope;
       /** The server answers with what it held when asked, however late the answer arrives. */
-      const saves = from ? listedIn(from) : null;
+      const saves = from
+        ? from.kind === "rules"
+          ? matching(from.query)
+          : listedIn(from)
+        : null;
       const refused = browsing.fails;
       browsing.fails = false;
       const wait = browsing.until;
@@ -179,7 +200,15 @@ export function fakeApi() {
     },
     views: async () => ({
       ok: true,
-      views: viewList.map((view) => ({ id: view.id, name: view.name })),
+      views: viewList.map((view) => ({
+        id: view.id,
+        name: view.name,
+        query:
+          view.from.kind === "rules"
+            ? view.from.query
+            : { combinator: "and" as const, rules: [] },
+        grouped: view.grouped ?? false,
+      })),
     }),
     thumbnail: async () => null,
     text: async (id) => ({
@@ -352,6 +381,17 @@ export function fakeApi() {
           name: input.name,
           from: input.from,
         });
+      }
+      if (input.kind === "view.update") {
+        /** The main process refuses rules for a Smart Folder the server no longer has. */
+        const view = viewList.find((entry) => entry.id === input.id);
+        if (!view) {
+          return {
+            ok: false,
+            error: "That Smart Folder is no longer on the server.",
+          };
+        }
+        view.from = { kind: "rules", query: input.query };
       }
       if (input.kind === "view.rename") {
         const view = viewList.find((entry) => entry.id === input.id);
@@ -596,6 +636,7 @@ export function fakeApi() {
   return {
     api,
     calls,
+    viewList,
     refusing,
     hold,
     holdList,

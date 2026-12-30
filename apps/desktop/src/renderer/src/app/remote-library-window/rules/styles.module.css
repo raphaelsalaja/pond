@@ -1,0 +1,53 @@
+.popup {
+  --width: 840px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  min-height: 440px;
+  max-height: calc(100dvh - 32px);
+}
+
+.body {
+  flex: 1;
+  padding: var(--ds-space-2xl);
+  overflow: auto;
+}
+
+.name {
+  width: 100%;
+}
+
+.body .description {
+  margin: var(--ds-space-lg) 0 0;
+}
+
+.inherited {
+  font-size: var(--ds-text-body);
+  color: var(--ds-foreground-secondary);
+}
+
+.editor {
+  min-width: 0;
+  padding: 0;
+  margin: 40px 0 var(--ds-space-2xl);
+  border: 0;
+}
+
+.error {
+  font-size: var(--ds-text-body);
+  color: var(--ds-danger-foreground);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip-path: inset(50%);
+}
