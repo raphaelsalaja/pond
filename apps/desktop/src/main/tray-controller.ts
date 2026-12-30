@@ -1,3 +1,5 @@
+import { outsideLibrary } from "./database/guest";
+
 /** One menu bar icon: what a refresh builds, then puts on the icon. */
 export interface TraySurface<Built> {
   build(): Promise<Built>;
@@ -32,7 +34,12 @@ export function createTrayController<Options, Built>(
     busyPoll = null;
   }
 
-  async function refresh(): Promise<void> {
+  /** The icon shows whichever Library is open, so a refresh an edit asks for runs in none. */
+  function refresh(): Promise<void> {
+    return outsideLibrary(refreshNow);
+  }
+
+  async function refreshNow(): Promise<void> {
     const surface = current;
     if (!surface) return;
     try {
@@ -57,7 +64,7 @@ export function createTrayController<Options, Built>(
   async function show(options: Options): Promise<void> {
     lastOptions = options;
     if (current) return;
-    current = deps.create(options);
+    current = outsideLibrary(() => deps.create(options));
     await refresh();
   }
 

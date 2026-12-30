@@ -8,6 +8,7 @@ import type {
   GlobalShortcutStatus,
 } from "../../shared/global-shortcuts";
 import { messages } from "../../shared/i18n";
+import { outsideLibrary } from "../database/guest";
 
 const t = messages("shortcuts");
 
@@ -135,7 +136,11 @@ export class GlobalShortcutController {
     this.errors = [];
     for (const [key, id] of desired) {
       try {
-        if (!this.native.register(key, () => this.dispatch(key))) {
+        if (
+          !this.native.register(key, () =>
+            outsideLibrary(() => this.dispatch(key)),
+          )
+        ) {
           throw new Error("Unavailable");
         }
         this.active.set(key, id);
@@ -168,7 +173,11 @@ export class GlobalShortcutController {
     for (const [key, id] of desired) {
       if (this.active.has(key) || this.configured.get(key) === id) continue;
       try {
-        if (!this.native.register(key, () => this.dispatch(key))) {
+        if (
+          !this.native.register(key, () =>
+            outsideLibrary(() => this.dispatch(key)),
+          )
+        ) {
           throw new Error("Unavailable");
         }
         staged.push(key);

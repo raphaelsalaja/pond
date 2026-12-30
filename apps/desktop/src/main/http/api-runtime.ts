@@ -14,6 +14,7 @@ import type { LibraryHandle } from "../core/library-handle";
 import { inOpenLibrary } from "../core/open-library";
 import { readAgentPrefs } from "../core/prefs";
 import { hasUserTitle } from "../core/user-metadata";
+import { outsideLibrary } from "../database/guest";
 import { libraryHost } from "../database/lifecycle";
 import { getDb } from "../db";
 import type { Db } from "../db";
@@ -249,11 +250,14 @@ export function inLibrary<T>(
   use: LibraryUse,
   run: () => Promise<T>,
 ): Promise<T> {
-  if (!requested || requested === runtime.libraryId()) {
-    return runtime.open ? runtime.open(run) : run();
-  }
-  if (!runtime.visit) return Promise.reject(mismatch());
-  return runtime.visit(requested, use, run);
+  /** A request starts from no Library, whatever its server inherited from where it was started. */
+  return outsideLibrary(() => {
+    if (!requested || requested === runtime.libraryId()) {
+      return runtime.open ? runtime.open(run) : run();
+    }
+    if (!runtime.visit) return Promise.reject(mismatch());
+    return runtime.visit(requested, use, run);
+  });
 }
 
 /**

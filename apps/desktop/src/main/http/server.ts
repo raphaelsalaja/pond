@@ -11,6 +11,7 @@ import { z } from "zod";
 import { DEFAULT_INGEST_PORT } from "../../shared/constants";
 import { pondMcpSnippet } from "../core/agent/mcp-hosts";
 import { getPrefs } from "../core/prefs";
+import { outsideLibrary } from "../database/guest";
 import { getIngestToken } from "../keychain";
 import { labelWork } from "../lib/main-thread-work";
 import type { ApiRuntime } from "./api-runtime";
@@ -169,8 +170,11 @@ export async function listenApi(
   const nodeServer = await new Promise<ServerType>((resolve, reject) => {
     const server = serve(
       {
+        /** A request starts in no Library, wherever the server was started from: its route enters the one it is for. */
         fetch: (request, env) =>
-          labelWork("http", () => hono.fetch(request, env)),
+          outsideLibrary(() =>
+            labelWork("http", () => hono.fetch(request, env)),
+          ),
         hostname: host,
         port,
       },
