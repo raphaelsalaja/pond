@@ -41,6 +41,7 @@ describe.skipIf(!nativeSqliteAvailable())("listing Saves", () => {
       libraryId: () => "lib-1",
       bulkEdit: async () => ({ changed: 0 }),
       assignFolders: async () => {},
+      renameSave: async () => ({ changed: 0 }),
     };
   });
 

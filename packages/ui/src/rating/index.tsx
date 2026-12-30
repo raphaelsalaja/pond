@@ -25,12 +25,15 @@ interface RatingProps extends Omit<
   value: number | null;
   onValueChange: (value: number) => void;
   size?: "sm" | "md";
+  /** Shows the stars but takes no clicks or keys, such as while a change is being sent. */
+  disabled?: boolean;
 }
 
 export function Rating({
   value,
   onValueChange,
   size = "md",
+  disabled,
   className,
   onKeyDown,
   onMouseDown,
@@ -45,7 +48,7 @@ export function Rating({
   const jump = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
     const next = nextRating(event.key);
-    if (next === null || event.metaKey || event.ctrlKey) return;
+    if (disabled || next === null || event.metaKey || event.ctrlKey) return;
     event.preventDefault();
     onValueChange(next);
     event.currentTarget
@@ -59,6 +62,7 @@ export function Rating({
       aria-label={value === null ? "Rating, multiple values" : "Rating"}
       data-size={size}
       data-mixed={value === null || undefined}
+      disabled={disabled}
       className={cn(styles.root, className)}
       value={current > 0 ? current : null}
       onValueChange={(next: number | null) => onValueChange(next ?? 0)}
@@ -74,7 +78,7 @@ export function Rating({
           data-filled={star <= current || undefined}
           className={styles.star}
           onClick={() => {
-            if (star === value) onValueChange(0);
+            if (star === value && !disabled) onValueChange(0);
           }}
         >
           <IconStar size={size === "sm" ? 16 : 14} />

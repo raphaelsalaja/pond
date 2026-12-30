@@ -5,7 +5,9 @@ import {
   REMOTE_LIBRARY_IPC,
   REMOTE_EDIT_LIMITS_ERROR,
   REMOTE_FOLDER_NAME_ERROR,
+  REMOTE_BULK_LIMITS_ERROR,
   REMOTE_ORGANIZE_LIMITS_ERROR,
+  RemoteBulkEditInputSchema,
   REMOTE_SCOPE_ERROR,
   RemoteScopeSchema,
   RemoteCreateFolderInputSchema,
@@ -99,6 +101,12 @@ function registerHandlers(): void {
     const input = RemoteEditInputSchema.safeParse(raw);
     if (!input.success) return { ok: false, error: REMOTE_EDIT_LIMITS_ERROR };
     return session.edit(input.data);
+  });
+  safeHandle(REMOTE_LIBRARY_IPC.editMany, (event, raw) => {
+    fromWindow(event);
+    const input = RemoteBulkEditInputSchema.safeParse(raw);
+    if (!input.success) return { ok: false, error: REMOTE_BULK_LIMITS_ERROR };
+    return session.editMany(input.data);
   });
   safeHandle(REMOTE_LIBRARY_IPC.folders, (event) => {
     fromWindow(event);

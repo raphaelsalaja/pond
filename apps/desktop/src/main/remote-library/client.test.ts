@@ -11,10 +11,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   REMOTE_BROWSE_LIMIT,
+  REMOTE_TAG_NAME_ERROR,
+  REMOTE_PLACES,
   REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
-import type { RemoteEdit } from "../../shared/remote-library-contracts";
+import type {
+  RemoteBulkEdit,
+  RemotePlace,
+  RemoteEdit,
+} from "../../shared/remote-library-contracts";
 import { registerPondOperations } from "../core/agent/operations";
+import { hasUserTitle } from "../core/user-metadata";
 import { closeDb, getDb, getGlobalDb } from "../db";
 import type { EnqueueDependencies } from "../http/enqueue";
 import { createRemoteGuard } from "../http/remote-guard";
@@ -302,6 +309,66 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
     ).rejects.toMatchObject({ code: "save_not_found" });
   });
 
+  it("renames a Save through the server, which keeps the name over later fetches", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const before = await client.save("save-2");
+    expect(hasUserTitle("save-2")).toBe(false);
+
+    await client.edit(libraryId, {
+      kind: "title",
+      id: "save-2",
+      title: "Quay at dusk",
+    });
+    expect((await client.save("save-2"))?.title).toBe("Quay at dusk");
+    expect(hasUserTitle("save-2")).toBe(true);
+
+    /** The server checks the name itself: a client that skips the window's schema is still refused. */
+    for (const title of ["   ", "a".repeat(201)]) {
+      await expect(
+        client.edit(libraryId, { kind: "title", id: "save-2", title }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    }
+    await expect(
+      client.edit(libraryId, { kind: "title", id: "missing", title: "Quay" }),
+    ).rejects.toMatchObject({ code: "save_not_found" });
+    await expect(
+      client.edit("another-library", {
+        kind: "title",
+        id: "save-2",
+        title: "Elsewhere",
+      }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.edit(libraryId, {
+        kind: "title",
+        id: "save-2",
+        title: "Theirs",
+      }),
+    ).rejects.toMatchObject({ kind: "token" });
+    expect((await client.save("save-2"))?.title).toBe("Quay at dusk");
+
+    await client.edit(libraryId, {
+      kind: "title",
+      id: "save-2",
+      title: before?.title ?? "Untitled",
+    });
+  });
+
+  it("says to update the server when it has no route to rename a Save", async () => {
+    const old = createRemoteLibraryClient({
+      address,
+      token: SERVER_TOKEN,
+      fetch: async () => new Response("Not Found", { status: 404 }),
+    });
+    await expect(
+      old.edit("library", { kind: "title", id: "save-2", title: "Quay" }),
+    ).rejects.toThrow(
+      "This server can't rename a Save. Update Pond on the server.",
+    );
+  });
+
   it("rates, favorites, annotates, files and trashes a Save through the server", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
@@ -354,6 +421,136 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
 
     await client.edit(libraryId, { kind: "restore", id: "save-2" });
     expect((await client.save("save-2")).deletedAt).toBeNull();
+  });
+
+  it("edits several Saves at once, and refuses it for a wrong token or another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const ids = ["save-1", "save-2"];
+    const both = () => Promise.all(ids.map((id) => client.save(id)));
+    const before = await both();
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    const edits: ReadonlyArray<RemoteBulkEdit> = [
+      { kind: "tags", ids, add: ["intruder"], remove: [] },
+      { kind: "folders", ids, add: ["folder-1"], remove: [] },
+      { kind: "rating", ids, rating: 5 },
+      { kind: "favorite", ids, favorite: true },
+      { kind: "trash", ids },
+    ];
+    for (const edit of edits) {
+      await expect(stranger.editMany(libraryId, edit)).rejects.toMatchObject({
+        kind: "token",
+      });
+      await expect(
+        client.editMany("another-library", edit),
+      ).rejects.toMatchObject({ code: "library_mismatch" });
+    }
+    expect(await both()).toEqual(before);
+
+    expect(
+      await client.editMany(libraryId, {
+        kind: "tags",
+        ids,
+        add: ["pair"],
+        remove: [],
+      }),
+    ).toEqual({ changed: 2, ids, missing: 0 });
+    await client.editMany(libraryId, { kind: "rating", ids, rating: 3 });
+    await client.editMany(libraryId, { kind: "favorite", ids, favorite: true });
+    for (const save of await both()) {
+      expect(save.tags).toContain("pair");
+      expect(save).toMatchObject({ rating: 3, favorite: true });
+    }
+
+    /** Trash keeps the Saves, and one edit brings both back. */
+    expect(await client.editMany(libraryId, { kind: "trash", ids })).toEqual({
+      changed: 2,
+      ids,
+      missing: 0,
+    });
+    for (const save of await both()) {
+      expect(save.deletedAt).toEqual(expect.any(Number));
+    }
+    expect(await client.editMany(libraryId, { kind: "restore", ids })).toEqual({
+      changed: 2,
+      ids,
+      missing: 0,
+    });
+    for (const save of await both()) expect(save.deletedAt).toBeNull();
+
+    /** A Save another client already moved to Trash isn't named as moved by this edit, so Undo here leaves it there. */
+    const [first, second] = ids;
+    if (!first || !second) throw new Error("Two Saves are needed");
+    await client.edit(libraryId, { kind: "trash", id: second });
+    expect(await client.editMany(libraryId, { kind: "trash", ids })).toEqual({
+      changed: 1,
+      ids: [first],
+      missing: 0,
+    });
+    expect(await client.editMany(libraryId, { kind: "trash", ids })).toEqual({
+      changed: 0,
+      ids: [],
+      missing: 0,
+    });
+    expect(
+      await client.editMany(libraryId, { kind: "restore", ids: [first] }),
+    ).toEqual({ changed: 1, ids: [first], missing: 0 });
+    expect((await client.save(second)).deletedAt).toEqual(expect.any(Number));
+
+    /** A Save deleted for good is counted, and the rest still come back. */
+    await client.editMany(libraryId, { kind: "trash", ids: [first] });
+    expect(
+      await client.editMany(libraryId, {
+        kind: "restore",
+        ids: [first, second, "save-purged"],
+      }),
+    ).toEqual({ changed: 2, ids: [first, second], missing: 1 });
+    for (const save of await both()) expect(save.deletedAt).toBeNull();
+    expect(
+      await client.editMany(libraryId, {
+        kind: "restore",
+        ids: ["save-purged"],
+      }),
+    ).toEqual({ changed: 0, ids: [], missing: 1 });
+
+    /** Removing takes the tag, and then the folder, off every Save named and leaves their other tags. */
+    const kept = (await both()).map((save) =>
+      save.tags.filter((tag) => tag !== "pair"),
+    );
+    await client.editMany(libraryId, {
+      kind: "tags",
+      ids,
+      add: [],
+      remove: ["pair"],
+    });
+    expect((await both()).map((save) => save.tags)).toEqual(kept);
+    const shelf = await client.createFolder(libraryId, "Shelf");
+    await client.editMany(libraryId, {
+      kind: "folders",
+      ids,
+      add: [shelf.id],
+      remove: [],
+    });
+    for (const save of await both()) {
+      expect(save.folderIds).toContain(shelf.id);
+    }
+    await client.editMany(libraryId, {
+      kind: "folders",
+      ids,
+      add: [],
+      remove: [shelf.id],
+    });
+    for (const save of await both()) {
+      expect(save.folderIds).not.toContain(shelf.id);
+    }
+    await client.organize(libraryId, { kind: "folder.delete", id: shelf.id });
+    await client.editMany(libraryId, { kind: "rating", ids, rating: 0 });
+    await client.editMany(libraryId, {
+      kind: "favorite",
+      ids,
+      favorite: false,
+    });
   });
 
   it("refuses every edit without the server token or for another Library", async () => {
@@ -476,6 +673,19 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     };
   }
 
+  /** Runs first: the server answers `rate_limited`, not `unauthorized`, once the tests below have sent it ten wrong tokens. */
+  it("answers no operation without the server token", async () => {
+    expect((await answer(await call("", undefined, null))).status).toBe(401);
+    for (const path of ["/preview", "/run"]) {
+      const response = await call(
+        path,
+        { operation: "folders.create", arguments: { name: "Slip" } },
+        null,
+      );
+      expect((await answer(response)).error?.code).toBe("unauthorized");
+    }
+  });
+
   it("creates a folder and files a Save in it", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
@@ -538,6 +748,107 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     expect((await client.list(0)).saves.map((save) => save.id)).toContain(
       "save-1",
     );
+  });
+
+  it("moves a folder into another, back out, and among its siblings", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const made = [];
+    for (const name of ["Move A", "Move B", "Move C"]) {
+      made.push(await client.createFolder(libraryId, name));
+    }
+    const [a, b, c] = made;
+    if (!a || !b || !c) throw new Error("Three folders are needed");
+    const mine = new Set(made.map((folder) => folder.id));
+    /** These three as the server lists them: their order, and what each is in. */
+    const listed = async () =>
+      (await client.folders()).flatMap((folder) =>
+        mine.has(folder.id) ? [`${folder.name} in ${folder.parentId}`] : [],
+      );
+    const move = (id: string, parentId: string | null, beforeId?: string) =>
+      client.organize(libraryId, {
+        kind: "folder.move",
+        id,
+        parentId,
+        beforeId,
+      });
+
+    await move(c.id, null, a.id);
+    expect(await listed()).toEqual([
+      "Move C in null",
+      "Move A in null",
+      "Move B in null",
+    ]);
+    await move(c.id, null);
+    expect(await listed()).toEqual([
+      "Move A in null",
+      "Move B in null",
+      "Move C in null",
+    ]);
+
+    await move(b.id, a.id);
+    expect(await listed()).toContain(`Move B in ${a.id}`);
+    /** A Save filed in the moved folder stays filed in it. */
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [b.id],
+      remove: [],
+    });
+    await move(b.id, null);
+    expect(await listed()).toContain("Move B in null");
+    expect((await client.save("save-1")).folderIds).toContain(b.id);
+
+    /** The server refuses a folder inside itself or its subfolder, a missing folder and a stale place. */
+    await move(b.id, a.id);
+    await expect(move(a.id, b.id)).rejects.toThrow(
+      "A folder cannot contain itself.",
+    );
+    await expect(move(a.id, a.id)).rejects.toThrow(
+      "A folder cannot contain itself.",
+    );
+    await expect(move("no-such-folder", null)).rejects.toThrow(
+      "Folder no longer exists.",
+    );
+    await expect(move(c.id, "no-such-folder")).rejects.toThrow(
+      "Destination folder no longer exists.",
+    );
+    await expect(move(c.id, null, b.id)).rejects.toThrow(
+      "The destination changed. Try again.",
+    );
+    expect(await listed()).toContain(`Move B in ${a.id}`);
+
+    /** A wrong token or another Library moves nothing. */
+    const before = await listed();
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, {
+        kind: "folder.move",
+        id: b.id,
+        parentId: null,
+      }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.organize("another-library", {
+        kind: "folder.move",
+        id: b.id,
+        parentId: null,
+      }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    expect(await listed()).toEqual(before);
+
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [],
+      remove: [b.id],
+    });
+    for (const folder of [a, c]) {
+      await client.organize(libraryId, {
+        kind: "folder.delete",
+        id: folder.id,
+      });
+    }
   });
 
   it("renames, merges, groups and removes tags", async () => {
@@ -613,6 +924,104 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     expect(await names()).toEqual(["coast"]);
   });
 
+  it("makes a tag no Save has, converts a tag to a group and merges groups", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const names = async () =>
+      (await client.tags()).map((tag) => tag.name).sort();
+    const before = await names();
+    const groupsBefore = await client.tagGroups(libraryId);
+    const tagsOnSave = (await client.save("save-1")).tags;
+
+    /** A new tag is listed with no Saves; a second of the same name is refused, not answered as made. */
+    await client.organize(libraryId, { kind: "tag.create", name: "tide" });
+    expect((await client.tags()).find((tag) => tag.name === "tide")).toEqual(
+      expect.objectContaining({ name: "tide", count: 0 }),
+    );
+    await expect(
+      client.organize(libraryId, { kind: "tag.create", name: "Tide" }),
+    ).rejects.toThrow("A tag with that name already exists.");
+    await expect(
+      client.organize(libraryId, { kind: "tag.create", name: "!!!" }),
+    ).rejects.toThrow(REMOTE_TAG_NAME_ERROR);
+
+    /** Converting makes a group of that name and takes the tag off its Saves. */
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["tide"],
+      remove: [],
+    });
+    await client.organize(libraryId, { kind: "tag.toGroup", name: "tide" });
+    expect(await names()).toEqual(before);
+    expect((await client.save("save-1")).tags).toEqual(tagsOnSave);
+    expect(
+      (await client.tagGroups(libraryId)).map((group) => group.name),
+    ).toContain("tide");
+    /** A name no tag has, or one a group already has, is refused before the server makes an empty group. */
+    await expect(
+      client.organize(libraryId, { kind: "tag.toGroup", name: "no-such-tag" }),
+    ).rejects.toThrow("No tag has that name. Choose one from the list.");
+    await client.organize(libraryId, { kind: "tag.create", name: "tide" });
+    await expect(
+      client.organize(libraryId, { kind: "tag.toGroup", name: "tide" }),
+    ).rejects.toThrow("A tag group with that name already exists.");
+    expect(await names()).toContain("tide");
+
+    /** Merging moves the tags across and removes the group merged from. */
+    await client.organize(libraryId, { kind: "group.create", name: "Shore" });
+    await client.organize(libraryId, {
+      kind: "group.add",
+      tag: "tide",
+      group: "Shore",
+    });
+    await client.organize(libraryId, {
+      kind: "group.merge",
+      from: "Shore",
+      to: "tide",
+    });
+    const merged = await client.tagGroups(libraryId);
+    expect(merged.map((group) => group.name)).not.toContain("Shore");
+    expect(merged.find((group) => group.name === "tide")?.tagNames).toEqual([
+      "tide",
+    ]);
+    await expect(
+      client.organize(libraryId, {
+        kind: "group.merge",
+        from: "tide",
+        to: "tide",
+      }),
+    ).rejects.toThrow("Choose a different tag group to merge into.");
+    await expect(
+      client.organize(libraryId, {
+        kind: "group.merge",
+        from: "tide",
+        to: "Shore",
+      }),
+    ).rejects.toThrow("Tag group not found.");
+
+    /** A wrong token or another Library changes nothing. */
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, { kind: "tag.create", name: "intruder" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    for (const change of [
+      { kind: "tag.create", name: "intruder" },
+      { kind: "tag.toGroup", name: "tide" },
+      { kind: "group.merge", from: "tide", to: "Shore" },
+    ] as const) {
+      await expect(
+        client.organize("another-library", change),
+      ).rejects.toMatchObject({ code: "library_mismatch" });
+    }
+    expect(await names()).not.toContain("intruder");
+
+    await client.organize(libraryId, { kind: "group.delete", name: "tide" });
+    await client.organize(libraryId, { kind: "tag.delete", name: "tide" });
+    expect(await names()).toEqual(before);
+    expect(await client.tagGroups(libraryId)).toEqual(groupsBefore);
+  });
+
   it("lists a folder's and a tag's Saves whatever their status, as the sidebar counts them", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
@@ -674,6 +1083,114 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     });
     await client.organize(libraryId, { kind: "folder.delete", id: folder.id });
     await client.organize(libraryId, { kind: "folder.delete", id: empty.id });
+  });
+
+  it("lists the Inbox, Uncategorized, Untagged and Trash, and refuses them for a wrong token or another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    /**
+     * The server's query lists finished Saves, and an edit to a finished Save wants its metadata
+     * file, which these rows don't have. So the Save is marked finished only while it is listed.
+     */
+    const ids = async (place: RemotePlace) => {
+      await listable("save-1", true);
+      const page = await client.browse(libraryId, { kind: "place", place });
+      await listable("save-1", false);
+      return page.saves.map((save) => save.id);
+    };
+    const database = await getDb();
+    const inInbox = (id: string, state: "review" | null) =>
+      database
+        .update(saves)
+        .set({ inboxState: state })
+        .where(eq(saves.id, id))
+        .run();
+
+    /** Earlier tests leave tags and folders on the Save; they are taken off here and put back at the end. */
+    const before = await client.save("save-1");
+    if (before.tags.length > 0) {
+      await client.editTags({
+        libraryId,
+        id: "save-1",
+        add: [],
+        remove: before.tags,
+      });
+    }
+    if (before.folderIds.length > 0) {
+      await client.edit(libraryId, {
+        kind: "folders",
+        id: "save-1",
+        add: [],
+        remove: before.folderIds,
+      });
+    }
+    expect(await ids("untagged")).toContain("save-1");
+    expect(await ids("uncategorized")).toContain("save-1");
+    expect(await ids("inbox")).not.toContain("save-1");
+    expect(await ids("trash")).not.toContain("save-1");
+
+    const folder = await client.createFolder(libraryId, "Sorted");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["sorted"],
+      remove: [],
+    });
+    inInbox("save-1", "review");
+    expect(await ids("untagged")).not.toContain("save-1");
+    expect(await ids("uncategorized")).not.toContain("save-1");
+    expect(await ids("inbox")).toEqual(["save-1"]);
+
+    /** Trash lists what was moved there, marked as in Trash, and nothing else. */
+    await client.edit(libraryId, { kind: "trash", id: "save-1" });
+    const trashed = await client.browse(libraryId, {
+      kind: "place",
+      place: "trash",
+    });
+    expect(trashed.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(trashed.saves[0]?.deletedAt).toEqual(expect.any(Number));
+    expect(await ids("inbox")).toEqual([]);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    /** One wrong token is enough here: the server counts them, and stops answering after a few. */
+    await expect(
+      stranger.browse(libraryId, { kind: "place", place: "trash" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    for (const place of REMOTE_PLACES) {
+      await expect(
+        client.browse("another-library", { kind: "place", place }),
+      ).rejects.toMatchObject({ kind: "response" });
+    }
+
+    /** Restore brings it back out of Trash, as the window's button does. */
+    expect(
+      await client.editMany(libraryId, { kind: "restore", ids: ["save-1"] }),
+    ).toEqual({ changed: 1, ids: ["save-1"], missing: 0 });
+    expect(await ids("trash")).toEqual([]);
+
+    inInbox("save-1", null);
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: before.tags,
+      remove: ["sorted"],
+    });
+    await client.organize(libraryId, { kind: "folder.delete", id: folder.id });
+    if (before.folderIds.length > 0) {
+      await client.edit(libraryId, {
+        kind: "folders",
+        id: "save-1",
+        add: before.folderIds,
+        remove: [],
+      });
+    }
+    expect((await client.save("save-1")).tags).toEqual(before.tags);
   });
 
   it("lists the Saves in a folder, with a tag and in a Smart Folder", async () => {
@@ -981,18 +1498,6 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
       client.createFolder("another-library", "Slip"),
     ).rejects.toMatchObject({ code: "library_mismatch" });
     expect(await folderCount()).toBe(before);
-  });
-
-  it("answers no operation without the server token", async () => {
-    expect((await answer(await call("", undefined, null))).status).toBe(401);
-    for (const path of ["/preview", "/run"]) {
-      const response = await call(
-        path,
-        { operation: "folders.create", arguments: { name: "Slip" } },
-        null,
-      );
-      expect((await answer(response)).error?.code).toBe("unauthorized");
-    }
   });
 
   it("offers only the operations the server names", async () => {
