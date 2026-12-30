@@ -9,6 +9,7 @@ import { createManualSave } from "./manual-import";
 import { inShownLibrary, libraryStillOpen } from "./open-library";
 import { getPrefs, setPrefs } from "./prefs";
 import { remoteFolderClient } from "./remote-folders";
+import { adoptWatchedFolders } from "./watched-folder-owners";
 
 const autoImport = createAutoImport({
   libraryRoot,
@@ -36,6 +37,14 @@ const autoImport = createAutoImport({
 /** Asked for at launch and after a Library opens, from outside it: the watching is for the Library shown then. */
 export function startAutoImport(): Promise<void> {
   return inShownLibrary(async () => {
+    try {
+      await adoptWatchedFolders();
+    } catch (error) {
+      log.warn(
+        "[pond auto-import] folders without a Library not sorted",
+        error,
+      );
+    }
     await autoImport.start();
     try {
       await claimLoggedImports((await autoImport.status()).folders);

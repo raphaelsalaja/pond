@@ -39,7 +39,8 @@ const AutoImportLogSchema = z.object({
 type AutoImportLog = z.infer<typeof AutoImportLogSchema>;
 type AutoImportLogEntry = AutoImportLog["entries"][number];
 
-const LOG_LIMIT = 200;
+/** The import log keeps this many entries, newest first. Older ones roll off. */
+export const LOG_LIMIT = 200;
 
 /** A folder on disk or one from a link: each call to `scan` does a little of its work. */
 interface FolderWorker {
