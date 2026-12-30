@@ -82,4 +82,27 @@ describe("repairYoutubeShortPosters", () => {
     });
     expect(lib.ensured).toEqual(["broken", "frame"]);
   });
+
+  it("stops once its Library has closed, and does not record the repair as done", async () => {
+    const lib = library([
+      {
+        id: "frame",
+        files: [poster("https://i.ytimg.com/vi/-st95jSkprQ/oar2.jpg")],
+      },
+      {
+        id: "first",
+        files: [poster("https://i.ytimg.com/vi/dbXWZjYJ8t8/frame0.jpg")],
+      },
+    ]);
+
+    /** The user opens another Library while the first poster is fetched. */
+    const result = await repairYoutubeShortPosters({
+      ...lib.runtime,
+      closed: () => lib.ensured.length > 0,
+    });
+
+    expect(result).toEqual({ repaired: 1 });
+    expect(lib.ensured).toEqual(["frame"]);
+    expect(lib.marker()).toBeNull();
+  });
 });
