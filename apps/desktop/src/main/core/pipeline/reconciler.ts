@@ -7,10 +7,13 @@ import type {
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { libraryScope, outsideLibrary } from "../../database/guest";
+import type { LibraryScope } from "../../database/guest";
 import { getDb } from "../../db";
 import { labelWork } from "../../lib/main-thread-work";
 import { commitEvent, startTaskEvent, toErrorInfo } from "../../lib/wide-event";
 import { registerTrashIngestHandler } from "../executor";
+import { inOpenLibrary } from "../open-library";
 import { downloadActivity } from "./download-activity";
 import { canDispatchTask, isInteractiveTask } from "./priority";
 import {
@@ -77,6 +80,8 @@ const TaskPayloadSchema = z.json().catch(null);
 const LEASE_OWNER = `main:${process.pid}`;
 
 let started = false;
+/** The Library the queue works on, kept from the last time it started for one. */
+let inQueueLibrary: LibraryScope = outsideLibrary;
 let paused = false;
 let pausedBeforeSuspend = false;
 let suspended = false;
@@ -161,7 +166,9 @@ export async function interruptAndDrainReconciler(
 /** Runs the startup lease and orphan recovery again after the open Library changes. */
 export async function reinitializeReconciler(): Promise<void> {
   if (!started) return;
-  await track(labelWork("pipeline:recovery", initializeReconciler));
+  await track(
+    labelWork("pipeline:recovery", () => inOpenLibrary(initializeReconciler)),
+  );
 }
 
 export function isReconcilerPaused(): boolean {
@@ -195,7 +202,7 @@ export async function suspendReconciler(): Promise<void> {
   suspended = true;
   pausedBeforeSuspend = paused;
   pauseReconciler();
-  const db = await getDb();
+  const db = await inQueueLibrary(getDb);
   const at = Date.now();
   extendOwnedLeasesSync(db.$raw, LEASE_OWNER, at, false);
 }
@@ -203,7 +210,7 @@ export async function suspendReconciler(): Promise<void> {
 export async function resumeReconcilerAfterSuspend(): Promise<void> {
   if (!suspended) return;
   suspended = false;
-  const db = await getDb();
+  const db = await inQueueLibrary(getDb);
   const at = Date.now();
   extendOwnedLeasesSync(db.$raw, LEASE_OWNER, at, true);
   if (!pausedBeforeSuspend) resumeReconciler();
@@ -213,7 +220,7 @@ export async function resumeReconcilerAfterSuspend(): Promise<void> {
 export async function releaseReconcilerForQuit(): Promise<void> {
   if (!started) return;
   pauseReconciler();
-  const db = await getDb();
+  const db = await inQueueLibrary(getDb);
   releaseOwnedLeasesSync(db.$raw, LEASE_OWNER, Date.now());
 }
 
@@ -277,10 +284,16 @@ export function startReconciler(): void {
   if (started) return;
   started = true;
   log.info("[pond pipeline:reconciler] starting");
-  void track(labelWork("pipeline:recovery", initializeReconciler)).catch(
-    (cause: unknown) =>
-      log.error("[pond pipeline:reconciler] initialization failed", cause),
+  void track(
+    labelWork("pipeline:recovery", () => inOpenLibrary(initializeReconciler)),
+  ).catch((cause: unknown) =>
+    log.error("[pond pipeline:reconciler] initialization failed", cause),
   );
+}
+
+/** A tick works on the queue's own Library, not the Library of whoever asked for it. */
+function runTick(): Promise<void> {
+  return inQueueLibrary(() => track(labelWork("pipeline:queue", tick)));
 }
 
 export function kickReconciler(): void {
@@ -289,11 +302,12 @@ export function kickReconciler(): void {
   kickPending = true;
   setImmediate(() => {
     kickPending = false;
-    void track(labelWork("pipeline:queue", tick));
+    void runTick();
   });
 }
 
 async function initializeReconciler(): Promise<void> {
+  inQueueLibrary = libraryScope();
   await loadManualPauses();
   await endSourceProbe(null, "open");
   await recoverExpiredLeases();
@@ -328,9 +342,7 @@ function schedulePoll(ms: number): void {
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = setTimeout(() => {
     if (!started) return;
-    void track(labelWork("pipeline:queue", tick)).finally(() =>
-      schedulePoll(POLL_INTERVAL_MS),
-    );
+    void runTick().finally(() => schedulePoll(POLL_INTERVAL_MS));
   }, ms);
 }
 

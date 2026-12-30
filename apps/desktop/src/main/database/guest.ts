@@ -35,3 +35,17 @@ export function visitedLibrary(): LibraryContext | undefined {
 export function outsideLibrary<T>(run: () => T): T {
   return guestLibrary.exit(run);
 }
+
+/** Runs work in the Library that was current when the scope was taken. */
+export type LibraryScope = <T>(run: () => T) => T;
+
+/**
+ * Keeps the Library the caller is in, for work that must run in it later whoever asks
+ * for it: a queue kicked from another Library's request still works on its own.
+ */
+export function libraryScope(): LibraryScope {
+  const library = guestLibrary.getStore();
+  return library
+    ? (run) => guestLibrary.run(library, run)
+    : (run) => guestLibrary.exit(run);
+}
