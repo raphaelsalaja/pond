@@ -34,7 +34,13 @@ import { isImportPending } from "./import-scope";
 import { LIST_HARVEST_SOURCES, syncListSource } from "./run-list";
 import { syncThreads } from "./run-threads";
 import { syncTwitter } from "./run-twitter";
-import { cancelSync, emit, inFlight, skipsPausedSource } from "./sync-status";
+import {
+  allSyncsCancelledSince,
+  cancelSync,
+  emit,
+  inFlight,
+  skipsPausedSource,
+} from "./sync-status";
 import type { SyncTrigger } from "./sync-status";
 import { listWatches } from "./watches";
 
@@ -136,6 +142,7 @@ export function syncAllSources(opts: SyncOptions = {}): Promise<void> {
 }
 
 async function syncAllSourcesImpl(opts: SyncOptions): Promise<void> {
+  const cancelled = allSyncsCancelledSince();
   const now = Date.now();
   const wanted = (row: { id: string; sync: SourceSyncPrefs }) =>
     opts.trigger === "launch"
@@ -166,12 +173,13 @@ async function syncAllSourcesImpl(opts: SyncOptions): Promise<void> {
     ...runnable.map((account) => account.source),
     ...watches.map((watch) => watch.source),
   ]);
-  if (sources.size === 0) return;
+  if (sources.size === 0 || cancelled()) return;
 
   await Promise.all(
     Array.from(sources).map(async (source) => {
       const group = runnable.filter((account) => account.source === source);
-      await runFetchQueue(group, opts, syncAccount);
+      await runFetchQueue(group, opts, syncAccount, getPrefs, cancelled);
+      if (cancelled()) return;
       if (
         (opts.trigger === "cron" || opts.trigger === "launch") &&
         (await sourceNeedsSignIn(source))
@@ -182,6 +190,8 @@ async function syncAllSourcesImpl(opts: SyncOptions): Promise<void> {
         watches.filter((watch) => watch.source === source),
         opts,
         watchNow,
+        getPrefs,
+        cancelled,
       );
     }),
   );
@@ -191,24 +201,31 @@ export async function syncSource(
   source: Source,
   opts: SyncOptions = {},
 ): Promise<void> {
+  const cancelled = allSyncsCancelledSince();
   const accounts = await listAccountsForSource(source);
-  await runFetchQueue(accounts, opts, syncAccount);
-  await runFetchQueue(
-    (await listWatches()).filter((watch) => watch.source === source),
-    opts,
-    watchNow,
+  await runFetchQueue(accounts, opts, syncAccount, getPrefs, cancelled);
+  if (cancelled()) return;
+  const watches = (await listWatches()).filter(
+    (watch) => watch.source === source,
   );
+  await runFetchQueue(watches, opts, watchNow, getPrefs, cancelled);
 }
 
-/** A switch flipped during a long fetch applies to the next Account or Watch in the group. */
+/**
+ * A switch flipped during a long fetch applies to the next Account or Watch in the group.
+ * The group stops once every fetch is cancelled: its rows were listed in a Library that
+ * may have closed since.
+ */
 export async function runFetchQueue(
   rows: ReadonlyArray<{ id: string }>,
   opts: SyncOptions,
   run: (id: string, options: SyncOptions) => Promise<void>,
   readPrefs = getPrefs,
+  cancelled = allSyncsCancelledSince(),
 ): Promise<void> {
   const scheduled = opts.trigger === "cron" || opts.trigger === "launch";
   for (const row of rows) {
+    if (cancelled()) return;
     if (scheduled && !(await readPrefs()).system.fetchOnThisDevice) return;
     await run(row.id, opts).catch((cause: unknown) =>
       log.warn("[pond sync] fetch failed", row.id, cause),
