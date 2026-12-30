@@ -100,7 +100,10 @@ function reportUnplacedRead(): void {
   log.error("[pond library] read with no Library of its own", site);
 }
 
-/** The frames of a stack that lie outside this file and the modules that only pass a read on. */
+/**
+ * The frames of a stack that lie outside this file. A frame names a function, a file and a
+ * line of Pond's own code: never a Library, a path in one, or anything a Save holds.
+ */
 function callerOutsideTheIndex(stack: string | undefined): Array<string> {
   return (stack ?? "")
     .split("\n")
@@ -114,7 +117,13 @@ function callerOutsideTheIndex(stack: string | undefined): Array<string> {
         !frame.startsWith("getDb ") &&
         !frame.includes("node:internal"),
     )
-    .slice(0, 4);
+    .slice(0, 4)
+    .map(withoutFolders);
+}
+
+/** A frame with its file's name and line only, so the log never carries a folder on this computer. */
+function withoutFolders(frame: string): string {
+  return frame.replaceAll(/(?:file:\/\/)?[^\s()]*[\\/]/g, "");
 }
 
 /** Where the app has read the index with no Library of its own, and how often. */

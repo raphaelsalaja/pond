@@ -591,6 +591,12 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(await missedByTheApp()).toBe(db);
 
     expect(reported("missedByTheApp")).toBe(2);
+    const [read] = unplacedLibraryReads().filter((entry) =>
+      entry.site.includes("missedByTheApp"),
+    );
+    expect(read?.site).toMatch(
+      /^missedByTheApp \(lifecycle\.test\.ts:\d+:\d+\)$/,
+    );
   });
 
   it("reports nothing for a read the app makes inside a Library, or for opening the one it shows", async () => {
