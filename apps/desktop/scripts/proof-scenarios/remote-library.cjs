@@ -424,6 +424,32 @@ exports.run = async (ctx) => {
   await ctx.wait(400);
   await ctx.shot("09-organized", on);
 
+  /** Rename the Save: the dialog starts from its name, and the server stores the new one. */
+  const renameSave = () =>
+    ctx.eval(
+      `[...document.querySelectorAll('[aria-label="Save Details"] button')].find((b) => b.textContent.trim() === "Rename").click()`,
+      on,
+    );
+  await renameSave();
+  await ctx.waitFor('[role="dialog"] input', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("09-rename-save", on);
+  await reply("Cover reference", "Rename");
+  await ctx.waitFor(
+    async () => (await tagged()).title === "Cover reference",
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('[aria-label="Save Details"] h2')?.textContent === "Cover reference" && !document.querySelector('[role="dialog"]:not([data-closed])')`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("09-save-renamed", on);
+
   const { id } = await tagged();
   await ctx.eval(
     `[...document.querySelectorAll('[aria-label="Save Details"] button')].find((b) => b.textContent === "Move to Trash").click()`,

@@ -23,6 +23,8 @@ function applied(save: RemoteSave, edit: RemoteEditInput): RemoteSave {
       return { ...save, favorite: edit.favorite };
     case "note":
       return { ...save, note: edit.note };
+    case "title":
+      return { ...save, title: edit.title.trim() };
     case "folders": {
       const removed = new Set(edit.remove);
       const kept = save.folderIds.filter((id) => !removed.has(id));

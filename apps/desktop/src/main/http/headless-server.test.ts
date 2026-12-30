@@ -94,6 +94,7 @@ function library() {
     libraryId: () => "lib-server",
     bulkEdit: async (input) => ({ changed: input.ids.length }),
     assignFolders: async () => {},
+    renameSave: async () => ({ changed: 1 }),
   };
   const enqueued: Array<string> = [];
   /** Stands in for the ingest pipeline: it writes the Save row the way enqueue does. */

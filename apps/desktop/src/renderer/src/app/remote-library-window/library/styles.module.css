@@ -190,6 +190,13 @@
   border-radius: var(--ds-radius-md);
 }
 
+.detail-head {
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
 .detail-title {
   margin: 0;
   font-size: var(--ds-text-title);

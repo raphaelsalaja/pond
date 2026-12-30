@@ -1,3 +1,4 @@
+import { API_SAVE_TITLE_MAX } from "@pond/schema/api";
 import type { ApiFolder, ApiSave, ApiSaveText, ApiTag } from "@pond/schema/api";
 import { z } from "zod";
 import type { OkResult } from "./query-contracts-shared";
@@ -56,6 +57,9 @@ const RemoteIdSchema = z.string().min(1);
 const RemoteFolderListSchema = z.array(RemoteIdSchema).max(100).default([]);
 
 /** One organizing edit to one Save. Each kind maps to a route the server already validates. */
+/** The most characters a Save's name holds; the server refuses a longer one. */
+export const REMOTE_SAVE_TITLE_MAX = API_SAVE_TITLE_MAX;
+
 export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("folders"),
@@ -79,6 +83,12 @@ export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
     kind: z.literal("note"),
     id: RemoteIdSchema,
     note: z.string().max(8192).nullable(),
+  }),
+  /** Gives the Save a name. The server keeps it over names it fetches later. */
+  z.object({
+    kind: z.literal("title"),
+    id: RemoteIdSchema,
+    title: z.string().trim().min(1).max(REMOTE_SAVE_TITLE_MAX),
   }),
 ]);
 export type RemoteEditInput = z.input<typeof RemoteEditInputSchema>;
@@ -134,7 +144,7 @@ export const REMOTE_BULK_LIMITS_ERROR =
 
 /** Shown when an edit is outside what `RemoteEditInputSchema` accepts. */
 export const REMOTE_EDIT_LIMITS_ERROR =
-  "Pond can't send that change. A note holds up to 8,192 characters.";
+  "Pond can't send that change. A note holds up to 8,192 characters and a name up to 200.";
 
 export type RemoteFolder = ApiFolder;
 export type RemoteTag = ApiTag;
