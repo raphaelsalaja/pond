@@ -31,7 +31,12 @@ import type {
 } from "../../shared/preview-window-contracts";
 import { userError } from "../../shared/user-error";
 import { getDb } from "../db";
-import { isTrustedSender, resolveSaveFilePath } from "../ipc/helpers";
+import {
+  inWindowLibrary,
+  libraryHandle,
+  resolveSaveFilePath,
+  safeHandle,
+} from "../ipc/helpers";
 import { toWireSave } from "../ipc/wire";
 import {
   detachedWindowChrome,
@@ -492,6 +497,9 @@ export function closePreviewWindows(): void {
   entries.clear();
 }
 
+/** Opens a preview window on a Save of the Library the window shows. */
+export const openPreviewWindow = inWindowLibrary(createPreviewWindow);
+
 export function registerPreviewWindowHandlers(bus: IpcMain): void {
   subscribePrefs((prefs) => {
     for (const entry of entries.values()) {
@@ -504,28 +512,43 @@ export function registerPreviewWindowHandlers(bus: IpcMain): void {
       sendState(entry);
     }
   });
-  bus.handle(IPC.previewOpen, (event, raw) => {
-    if (!isTrustedSender(event)) throw new Error("untrusted sender");
-    return createPreviewWindow(PreviewWindowOpenSchema.parse(raw));
-  });
-  bus.handle(IPC.previewConfigure, (event, raw) => {
-    if (!isTrustedSender(event)) throw new Error("untrusted sender");
-    configurePreviewWindow(PreviewWindowConfigureSchema.parse(raw));
-  });
-  bus.handle(IPC.previewNavigate, (event, raw) => {
-    if (!isTrustedSender(event)) throw new Error("untrusted sender");
-    return navigatePreviewWindow(PreviewWindowNavigateSchema.parse(raw));
-  });
-  bus.handle(IPC.previewNeighborRequest, (event, raw) => {
-    if (!isTrustedSender(event)) throw new Error("untrusted sender");
-    requestPreviewNeighbor(event, PreviewNeighborRequestSchema.parse(raw));
-  });
-  bus.handle(IPC.previewFileAction, (event, raw) => {
-    if (!isTrustedSender(event)) throw new Error("untrusted sender");
-    return runPreviewFileAction(event, PreviewFileActionSchema.parse(raw));
-  });
-  bus.handle(IPC.previewClose, (event, raw) => {
-    if (!isTrustedSender(event)) throw new Error("untrusted sender");
-    closePreviewWindow(PreviewWindowIdSchema.parse(raw));
-  });
+  /** Opening, moving to another file and acting on the file each read the Save, so they run in the Library shown. */
+  safeHandle(
+    IPC.previewOpen,
+    (_event, raw) => openPreviewWindow(PreviewWindowOpenSchema.parse(raw)),
+    bus,
+  );
+  safeHandle(
+    IPC.previewConfigure,
+    (_event, raw) => {
+      configurePreviewWindow(PreviewWindowConfigureSchema.parse(raw));
+    },
+    bus,
+  );
+  libraryHandle(
+    IPC.previewNavigate,
+    (_event, raw) =>
+      navigatePreviewWindow(PreviewWindowNavigateSchema.parse(raw)),
+    bus,
+  );
+  safeHandle(
+    IPC.previewNeighborRequest,
+    (event, raw) => {
+      requestPreviewNeighbor(event, PreviewNeighborRequestSchema.parse(raw));
+    },
+    bus,
+  );
+  libraryHandle(
+    IPC.previewFileAction,
+    (event, raw) =>
+      runPreviewFileAction(event, PreviewFileActionSchema.parse(raw)),
+    bus,
+  );
+  safeHandle(
+    IPC.previewClose,
+    (_event, raw) => {
+      closePreviewWindow(PreviewWindowIdSchema.parse(raw));
+    },
+    bus,
+  );
 }
