@@ -5,7 +5,6 @@ import type { Save } from "@pond/schema/db";
 import { and, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
-import { getDb } from "../db";
 import {
   readBundleJsonAsync,
   writeBundleJsonAsync,
@@ -14,6 +13,7 @@ import { ENRICHMENT_FILE, INFO_FILE } from "../lib/library-format";
 import { nextTurn } from "../lib/next-turn";
 import { saveDirIn, saveFile } from "../paths";
 import type { EnrichmentFields } from "./enrichment-fields";
+import type { OpenLibrary } from "./open-library";
 
 function sidecarPath(id: string, root?: string): string {
   return root
@@ -176,8 +176,17 @@ export async function readEnrichmentSidecar(
 
 const BACKFILL_PAGE = 500;
 
-export async function backfillEnrichmentSidecars(): Promise<void> {
-  const db = await getDb();
+/**
+ * Writes the sidecar of every enriched Save that lacks one, in the Library it is given.
+ * It reads that Library's index and writes into that Library's folder, whichever Library
+ * the window shows by then.
+ */
+export async function backfillEnrichmentSidecars(library: {
+  db: OpenLibrary["db"];
+  paths: Pick<OpenLibrary["paths"], "libraryRoot">;
+}): Promise<void> {
+  const { db } = library;
+  const root = library.paths.libraryRoot;
   const enrichedAfter = (after: string) =>
     db
       .select({ id: savesTable.id })
@@ -207,8 +216,8 @@ export async function backfillEnrichmentSidecars(): Promise<void> {
   let page = enrichedAfter("");
   while (page.length > 0) {
     for (const { id } of page) {
-      if (await fileExists(sidecarPath(id))) continue;
-      /** Another Library opened during the check. The next launch carries on with this one. */
+      if (await fileExists(sidecarPath(id, root))) continue;
+      /** This Library closed during the check. The next launch carries on with it. */
       if (!db.$raw.open) return;
       const save = db
         .select()
@@ -216,7 +225,7 @@ export async function backfillEnrichmentSidecars(): Promise<void> {
         .where(eq(savesTable.id, id))
         .get();
       if (!save) continue;
-      await writeEnrichmentSidecar(save);
+      await writeEnrichmentSidecar(save, root);
       written += 1;
     }
     const last = page.at(-1);
