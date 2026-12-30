@@ -17,6 +17,8 @@ function nativeAvailable() {
   }
 }
 
+const ROWS_PER_INSERT = 100;
+
 const opened: Array<Database.Database> = [];
 afterEach(() => {
   for (const db of opened.splice(0)) db.close();
@@ -30,19 +32,20 @@ function library(rows: Array<Partial<NewSave> & { id: string }>) {
     drizzle(raw, { schema: { ...libraryTables, ...eventTables } }),
     { $raw: raw },
   );
-  raw.transaction(() => {
-    for (const row of rows) {
-      db.insert(saves)
-        .values({
-          source: "local",
+  /** SQLite takes a bounded number of values in one statement. */
+  for (let at = 0; at < rows.length; at += ROWS_PER_INSERT) {
+    db.insert(saves)
+      .values(
+        rows.slice(at, at + ROWS_PER_INSERT).map((row) => ({
+          source: "local" as const,
           sourceId: row.id,
           url: `pond:local/${row.id}`,
-          status: "complete",
+          status: "complete" as const,
           ...row,
-        })
-        .run();
-    }
-  })();
+        })),
+      )
+      .run();
+  }
   return db;
 }
 
