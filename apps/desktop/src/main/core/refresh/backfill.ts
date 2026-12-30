@@ -3,6 +3,7 @@ import { saves } from "@pond/schema/db";
 import { and, asc, eq, isNull, or } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { getDb } from "../../db";
+import type { Db } from "../../db";
 import { GLOBAL_POOL_CAP } from "./harvest-window";
 import { refreshSave } from "./index";
 import type { RefreshOutcome } from "./index";
@@ -25,6 +26,17 @@ interface RefreshBackfillStatus {
   options: RefreshBackfillOptions;
   message?: string;
 }
+
+/** What a backfill works with. Its index is read once, when it starts, and it stops if that index closes. */
+export interface RefreshBackfillDeps {
+  getDb: () => Promise<Db>;
+  refreshSave: (
+    id: string,
+    options: { overwrite?: boolean },
+  ) => Promise<RefreshOutcome>;
+}
+
+const defaultDeps: RefreshBackfillDeps = { getDb, refreshSave };
 
 let inFlight: AbortController | null = null;
 let lastStatus: RefreshBackfillStatus = idleStatus({});
@@ -53,12 +65,14 @@ type RefreshBackfillStartResult =
 
 export async function startRefreshBackfill(
   opts: RefreshBackfillOptions = {},
+  deps: RefreshBackfillDeps = defaultDeps,
 ): Promise<RefreshBackfillStartResult> {
   if (inFlight) {
     return { ok: false as const, reason: "already_running" as const };
   }
 
-  const ids = await pickIdsForBackfill(opts);
+  const db = await deps.getDb();
+  const ids = await pickIdsForBackfill(db, opts);
   if (ids.length === 0) {
     emit({
       ...idleStatus(opts),
@@ -86,7 +100,9 @@ export async function startRefreshBackfill(
   };
   emit(start);
 
-  void runWorker(ids, controller.signal, opts).finally(() => {
+  /** Another Library opened. Its Saves are not the ones this backfill listed. */
+  const stopped = () => controller.signal.aborted || !db.$raw.open;
+  void runWorker(ids, stopped, opts, deps.refreshSave).finally(() => {
     inFlight = null;
   });
 
@@ -100,8 +116,9 @@ export function cancelRefreshBackfill(): void {
 
 async function runWorker(
   ids: Array<string>,
-  signal: AbortSignal,
+  stopped: () => boolean,
   opts: RefreshBackfillOptions,
+  refresh: RefreshBackfillDeps["refreshSave"],
 ): Promise<void> {
   let succeeded = 0;
   let failed = 0;
@@ -109,12 +126,12 @@ async function runWorker(
   let current = 0;
 
   for (let i = 0; i < ids.length; i += GLOBAL_POOL_CAP) {
-    if (signal.aborted) break;
+    if (stopped()) break;
     const batch = ids.slice(i, i + GLOBAL_POOL_CAP);
     const outcomes = await Promise.all(
       batch.map(async (id): Promise<RefreshOutcome> => {
         try {
-          return await refreshSave(id, { overwrite: opts.overwrite });
+          return await refresh(id, { overwrite: opts.overwrite });
         } catch (error) {
           log.warn("[pond refresh-backfill] refreshSave threw", id, error);
           return { ok: false, reason: "internal_error" };
@@ -153,7 +170,7 @@ async function runWorker(
 
   const finishedAt = new Date().toISOString();
   emit({
-    state: signal.aborted ? "cancelled" : "done",
+    state: stopped() ? "cancelled" : "done",
     total: ids.length,
     current,
     succeeded,
@@ -163,7 +180,7 @@ async function runWorker(
     finishedAt,
     options: opts,
     message: messageForFinish(
-      signal.aborted,
+      stopped(),
       current,
       succeeded,
       failed,
@@ -210,9 +227,9 @@ function messageForFinish(
 }
 
 async function pickIdsForBackfill(
+  db: Db,
   opts: RefreshBackfillOptions,
 ): Promise<Array<string>> {
-  const db = await getDb();
   const conds = [isNull(saves.deletedAt)];
   if (opts.source) {
     conds.push(eq(saves.source, opts.source));
