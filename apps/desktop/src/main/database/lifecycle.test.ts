@@ -38,6 +38,7 @@ import {
   retakeLostLibrary,
   setLibraryHost,
   shownLibrary,
+  unplacedLibraryReads,
 } from "./lifecycle";
 
 function nativeAvailable(): boolean {
@@ -73,6 +74,25 @@ function rate(rating: number, before: number | null): Transaction {
     before: { rating: before },
     patch: { rating },
   };
+}
+
+/** How often a read from the function named `name` was reported as having no Library. */
+function reported(name: string): number {
+  return unplacedLibraryReads()
+    .filter((read) => read.site.includes(name))
+    .reduce((total, read) => total + read.count, 0);
+}
+
+async function missedByTheApp() {
+  return getDb();
+}
+
+async function placedInTheApp() {
+  return getDb();
+}
+
+async function onlyOneLibrary() {
+  return getDb();
 }
 
 describe.skipIf(!nativeAvailable())("opening a Library", () => {
@@ -563,6 +583,42 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(await retakeLostLibrary()).toBe("held");
     app.release();
   });
+
+  it("reports a read the app makes with no Library of its own, and still answers it", async () => {
+    setLibraryHost("app");
+    const { db } = await openLibrary();
+    expect(await missedByTheApp()).toBe(db);
+    expect(await missedByTheApp()).toBe(db);
+
+    expect(reported("missedByTheApp")).toBe(2);
+    const [read] = unplacedLibraryReads().filter((entry) =>
+      entry.site.includes("missedByTheApp"),
+    );
+    expect(read?.site).toMatch(
+      /^missedByTheApp \(lifecycle\.test\.ts:\d+:\d+\)$/,
+    );
+  });
+
+  it("reports nothing for a read the app makes inside a Library, or for opening the one it shows", async () => {
+    setLibraryHost("app");
+    const before = unplacedLibraryReads().length;
+    const { db } = await openLibrary();
+    expect(await inOpenLibrary(placedInTheApp)).toBe(db);
+    expect(await inShownLibrary(placedInTheApp)).toBe(db);
+
+    expect(reported("placedInTheApp")).toBe(0);
+    expect(unplacedLibraryReads()).toHaveLength(before);
+  });
+
+  it.each(["agent", "server"] as const)(
+    "reports nothing for a read with no Library in a process that only ever opens one: %s",
+    async (host) => {
+      setLibraryHost(host);
+      expect((await onlyOneLibrary()).$raw.open).toBe(true);
+
+      expect(reported("onlyOneLibrary")).toBe(0);
+    },
+  );
 
   it("holds nothing after an agent's MCP server opens the Library", async () => {
     await getDb();
