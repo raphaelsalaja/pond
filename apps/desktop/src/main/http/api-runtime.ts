@@ -11,6 +11,7 @@ import {
   readLibrary,
 } from "../core/library-handle";
 import type { LibraryHandle } from "../core/library-handle";
+import { inOpenLibrary } from "../core/open-library";
 import { readAgentPrefs } from "../core/prefs";
 import { hasUserTitle } from "../core/user-metadata";
 import { libraryHost } from "../database/lifecycle";
@@ -44,6 +45,8 @@ export interface ApiRuntime {
     id: string;
     title: string;
   }): Promise<{ changed: number }>;
+  /** Runs `run` in the open Library, and keeps it there if another opens meanwhile. */
+  open?<T>(run: () => Promise<T>): Promise<T>;
   /**
    * Runs `run` in a Library that isn't the open one, where `getDb`, `bulkEdit` and
    * `assignFolders` then answer for that Library. Left out where only the open Library is served.
@@ -210,6 +213,7 @@ export const apiRuntime: ApiRuntime = {
   async assignFolders(input) {
     await foldersQueries["folders.assign"](input);
   },
+  open: inOpenLibrary,
   visit: (id, use, run) => visitLibrary(id, use, run),
   checkVisit,
   visitable: (operation) => VISITABLE.has(operation),
@@ -240,12 +244,14 @@ export const apiRuntime: ApiRuntime = {
  * else by visiting it. Rejects a Library this runtime can't visit.
  */
 export function inLibrary<T>(
-  runtime: Pick<ApiRuntime, "libraryId" | "visit">,
+  runtime: Pick<ApiRuntime, "libraryId" | "open" | "visit">,
   requested: string | undefined,
   use: LibraryUse,
   run: () => Promise<T>,
 ): Promise<T> {
-  if (!requested || requested === runtime.libraryId()) return run();
+  if (!requested || requested === runtime.libraryId()) {
+    return runtime.open ? runtime.open(run) : run();
+  }
   if (!runtime.visit) return Promise.reject(mismatch());
   return runtime.visit(requested, use, run);
 }

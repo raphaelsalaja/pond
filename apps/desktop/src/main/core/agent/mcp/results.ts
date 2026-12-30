@@ -7,7 +7,7 @@ import log from "electron-log/main.js";
 import { z } from "zod";
 import type { ConversionQueryResults } from "../../../../shared/conversion-contracts";
 import type { LibraryQueryPage } from "../../../../shared/library-query";
-import { guestLibrary } from "../../../database/guest";
+import { visitedLibrary } from "../../../database/guest";
 import { closeDb } from "../../../db";
 import { readLibraryPointer } from "../../../lib/library-pointer";
 import { invalidatePaths, mcpPaths } from "../../../paths";
@@ -35,7 +35,7 @@ export function jsonResult(value: McpToolBody): CallToolResult {
 }
 
 export function identified<T extends object>(value: T) {
-  const library = guestLibrary.getStore()?.library;
+  const library = visitedLibrary()?.library;
   return library ? { ...value, library } : value;
 }
 

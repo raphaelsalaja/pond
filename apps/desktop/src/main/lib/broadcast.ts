@@ -1,4 +1,4 @@
-import { guestLibrary } from "../database/guest";
+import { visitedLibrary } from "../database/guest";
 import { electronApi } from "../electron-api";
 import { isPondPageUrl } from "./trusted-url";
 
@@ -22,7 +22,7 @@ export function broadcast<T>(
     PageWindow<T>
   > = electronApi.BrowserWindow?.getAllWindows() ?? [],
 ): void {
-  if (guestLibrary.getStore()) return;
+  if (visitedLibrary()) return;
   for (const win of windows) {
     if (win.isDestroyed()) continue;
     if (!isPondPageUrl(win.webContents.getURL())) continue;

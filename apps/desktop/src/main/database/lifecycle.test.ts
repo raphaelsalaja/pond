@@ -15,7 +15,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
 import { prepareBatchJournal } from "../core/batch-journal";
-import { executeBatch } from "../core/executor";
+import { executeBatch, registerSyncActionListener } from "../core/executor";
 import { withFileLock } from "../core/file-lock";
 import {
   holderFile,
@@ -23,6 +23,7 @@ import {
   readHolder,
   writeLockFile,
 } from "../core/library-holder";
+import { inOpenLibrary } from "../core/open-library";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary } from "./guest";
 import {
@@ -167,6 +168,47 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(next.paths.libraryRoot).toBe(join(root, "Next.pond"));
     expect(next.paths.libraryId).not.toBe(first.paths.libraryId);
     expect(next.db).toBe(await getDb());
+  });
+
+  it("keeps a run that started in the open Library out of the one that opens next", async () => {
+    const first = await getDb();
+    const firstRoot = resolvePaths().libraryRoot;
+
+    await inOpenLibrary(async () => {
+      closeDb();
+      invalidatePaths();
+      resolvePaths(join(root, "Next.pond"), appData);
+
+      expect(await getDb()).toBe(first);
+      expect(resolvePaths().libraryRoot).toBe(firstRoot);
+      await expect(executeBatch([create("late")])).rejects.toThrow();
+    });
+
+    const next = await getDb();
+    expect(next).not.toBe(first);
+    expect(next.select({ id: saves.id }).from(saves).all()).toEqual([]);
+    expect(existsSync(join(resolvePaths().savesDir, "late.info"))).toBe(false);
+  });
+
+  it("tells the open Library's listeners of an edit made in its context, and not of one in a visit", async () => {
+    await getDb();
+    const heard: Array<string> = [];
+    const stop = registerSyncActionListener((action) => {
+      heard.push(action.modelId);
+    });
+    const paths = secondLibrary();
+    const { db } = await openLibraryIndex(paths, { recover: true });
+    try {
+      await inOpenLibrary(() => executeBatch([create("in-open")]));
+      await guestLibrary.run(
+        { paths, db, library: { id: paths.libraryId, name: "Second" } },
+        () => executeBatch([create("in-second")]),
+      );
+      expect(heard).toEqual(["in-open"]);
+    } finally {
+      stop();
+      db.$raw.close();
+    }
   });
 
   it("keeps the same entry for a Library across losing it and taking it back", async () => {

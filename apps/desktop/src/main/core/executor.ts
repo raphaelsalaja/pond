@@ -17,7 +17,7 @@ import log from "electron-log/main.js";
 import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
-import { guestLibrary } from "../database/guest";
+import { guestLibrary, visitedLibrary } from "../database/guest";
 import { getDb, setWriteScope } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
@@ -746,7 +746,7 @@ export function registerSyncActionListener(fn: SyncActionListener): () => void {
 }
 
 export function broadcastSyncAction(action: SyncAction): void {
-  const guest = guestLibrary.getStore();
+  const guest = visitedLibrary();
   /** Listeners work on the open Library: Rules and the workers would look this Save up there. */
   if (guest) {
     /** The change is committed by now, so a listener that throws must not fail the edit. */
