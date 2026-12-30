@@ -8,6 +8,7 @@ import {
   IconLink2,
   IconMediaPause,
   IconMediaPlay,
+  IconRefresh,
   IconTrashXmark,
   IconWindowShare,
   IconXmark,
@@ -20,10 +21,13 @@ import type { ReactElement } from "react";
 import {
   canCancelDownload,
   cancelDownloadRows,
+  canRefreshDownload,
   canResumeDownload,
   canRetryDownload,
   canSkipDownload,
   canTrashDownload,
+  hasWebLink,
+  refreshDownloadRows,
   resumeDownloadRows,
   retryDownloadRows,
   skipDownloadRows,
@@ -50,8 +54,6 @@ function copyText(text: string, title: string): void {
     .query("clipboard.writeText", { text })
     .then(() => notify({ id: "copy-download", title }));
 }
-
-const WEB_LINK = /^https?:\/\//i;
 
 function openLink(url: string): void {
   void window.pond.openExternal(url).then((result) => {
@@ -130,6 +132,12 @@ export function buildDownloadMenuItems(
       onClick: () => void retryDownloadRows(rows),
     },
     {
+      label: "Refresh from Source",
+      icon: <IconRefresh />,
+      hidden: !rows.some(canRefreshDownload),
+      onClick: () => void refreshDownloadRows(rows),
+    },
+    {
       label: plural ? "Resume Selected" : "Resume Download",
       icon: <IconMediaPlay />,
       disabled: !resumable,
@@ -153,7 +161,7 @@ export function buildDownloadMenuItems(
     {
       label: "Open Link",
       icon: <IconArrowUpRight />,
-      hidden: !WEB_LINK.test(url),
+      hidden: !single || !hasWebLink(single),
       onClick: () => openLink(url),
     },
     {

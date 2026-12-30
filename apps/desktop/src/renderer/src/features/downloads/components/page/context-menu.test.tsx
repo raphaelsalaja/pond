@@ -54,6 +54,7 @@ it("keeps download actions in the row context menu", () => {
   const failed = visible([row("failed", "Network error")]);
   expect(failed.map((item) => item.label)).toEqual([
     "Retry Download",
+    "Refresh from Source",
     "Resume Download",
     "Cancel Download",
     "Skip Download",
@@ -64,6 +65,7 @@ it("keeps download actions in the row context menu", () => {
     "Clear Selection",
   ]);
   expect(disabled(failed)).toEqual([
+    false,
     false,
     true,
     true,
@@ -174,6 +176,41 @@ it("resumes only the stopped downloads in a selection", async () => {
     "Resume Selected",
   );
   expect(await sent.promise).toEqual(["cancelled", "skipped"]);
+});
+
+function labels(rows: Array<DownloadRow>) {
+  return visible(rows).map((item) => item.label);
+}
+
+it("offers Refresh from Source only when a failed download has a link", () => {
+  expect(labels([row("dead")])).toContain("Refresh from Source");
+  expect(labels([row("complete"), row("failed")])).toContain(
+    "Refresh from Source",
+  );
+  for (const status of ["complete", "running", "cancelled"] as const) {
+    expect(labels([row(status)])).not.toContain("Refresh from Source");
+  }
+  expect(labels([{ ...row("failed"), url: "" }])).not.toContain(
+    "Refresh from Source",
+  );
+});
+
+it("refreshes only the failed downloads in a selection", async () => {
+  const sent: Array<string> = [];
+  const finished = Promise.withResolvers<void>();
+  bridge.use({
+    refreshSave: async (id) => {
+      sent.push(id);
+      if (id === "dead") finished.resolve();
+      return { ok: true, method: "og", created: false };
+    },
+  });
+  click(
+    [row("complete"), row("failed"), row("running"), row("dead")],
+    "Refresh from Source",
+  );
+  await finished.promise;
+  expect(sent).toEqual(["failed", "dead"]);
 });
 
 it("offers Open Save only for a finished download", () => {

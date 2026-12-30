@@ -38,6 +38,17 @@ export function canRetryDownload(row: DownloadRow): boolean {
   return row.status === "failed" || row.status === "dead";
 }
 
+const WEB_LINK = /^https?:\/\//i;
+
+export function hasWebLink(row: DownloadRow): boolean {
+  return WEB_LINK.test(row.url.trim());
+}
+
+/** A failed download can keep asking for a media address the page no longer serves; only a new harvest finds the current one. */
+export function canRefreshDownload(row: DownloadRow): boolean {
+  return canRetryDownload(row) && hasWebLink(row);
+}
+
 export function canResumeDownload(row: DownloadRow): boolean {
   return row.live && (row.status === "cancelled" || row.status === "skipped");
 }
@@ -67,6 +78,35 @@ export async function retryDownloadRows(
     statusFeed.error("Retry failed items", "Couldn't retry failed items.");
     return false;
   }
+}
+
+type RefreshSave = (id: string) => Promise<{ ok: boolean }>;
+
+/** Harvests each failed Save again and keeps the files it already stored. */
+export async function refreshDownloadRows(
+  rows: ReadonlyArray<DownloadRow>,
+  refresh: RefreshSave = (id) => window.pond.refreshSave(id),
+): Promise<boolean> {
+  const ids = uniqueSaveIds(rows, canRefreshDownload);
+  if (ids.length === 0) return false;
+  let failed = 0;
+  for (const id of ids) {
+    const refreshed = await refresh(id)
+      .then((result) => result.ok)
+      .catch(() => false);
+    if (!refreshed) failed += 1;
+  }
+  if (failed > 0) {
+    statusFeed.error(
+      "Refresh from source",
+      failed === ids.length
+        ? "Couldn't refresh from source. Try again."
+        : `Couldn't refresh ${failed} of ${ids.length} downloads from source. Try again.`,
+    );
+  }
+  if (failed === ids.length) return false;
+  downloadsSelection.clear();
+  return true;
 }
 
 export async function resumeDownloadRows(
