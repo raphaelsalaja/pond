@@ -190,6 +190,13 @@
   border-radius: var(--ds-radius-md);
 }
 
+.detail-head {
+  display: flex;
+  gap: var(--ds-space-md);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
 .detail-title {
   margin: 0;
   font-size: var(--ds-text-title);
@@ -250,6 +257,13 @@
 /* The panel scrolls, so nothing in it gives up height when the controls outgrow the window. */
 .details > * {
   flex-shrink: 0;
+}
+
+.places {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+  align-items: flex-start;
 }
 
 .all {

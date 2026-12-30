@@ -5,6 +5,8 @@ import { REMOTE_GROUPS_FRESH_MS } from "../../shared/remote-library-contracts";
 import type {
   RemoteConnectInput,
   RemoteEdit,
+  RemoteBulkEdit,
+  RemoteBulkResult,
   RemoteOrganize,
   RemoteScope,
   RemoteView,
@@ -210,6 +212,16 @@ export function createRemoteSession({
     });
   }
 
+  function editMany(
+    input: RemoteBulkEdit,
+  ): Promise<OkResult<RemoteBulkResult>> {
+    const libraryId = server?.libraryId;
+    return run(async (remote) => {
+      if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      return remote.editMany(libraryId, input);
+    });
+  }
+
   function folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>> {
     return run(async (remote) => ({ folders: await remote.folders() }));
   }
@@ -285,6 +297,7 @@ export function createRemoteSession({
     folders,
     createFolder,
     organize,
+    editMany,
     tags,
     browse,
     views,

@@ -340,6 +340,15 @@ export const ApiNoteRequestSchema = z.object({
   note: z.string().max(8192).nullable(),
 });
 
+/** The most characters a Save's name holds when it is set through the API. */
+export const API_SAVE_TITLE_MAX = 200;
+
+export const ApiTitleRequestSchema = z.object({
+  libraryId: z.string().optional(),
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(API_SAVE_TITLE_MAX),
+});
+
 export const ApiRatingRequestSchema = z.object({
   libraryId: z.string().optional(),
   ids: SaveIdsSchema,
@@ -418,6 +427,7 @@ export type ApiEditTagsRequest = z.input<typeof ApiEditTagsRequestSchema>;
 export type ApiEditFoldersRequest = z.input<typeof ApiEditFoldersRequestSchema>;
 export type ApiSaveIdsRequest = z.input<typeof ApiSaveIdsRequestSchema>;
 export type ApiNoteRequest = z.input<typeof ApiNoteRequestSchema>;
+export type ApiTitleRequest = z.input<typeof ApiTitleRequestSchema>;
 export type ApiRatingRequest = z.input<typeof ApiRatingRequestSchema>;
 export type ApiFavoriteRequest = z.input<typeof ApiFavoriteRequestSchema>;
 export type ApiSwitchLibraryRequest = z.input<

@@ -13,6 +13,7 @@ const REMOTE_LIBRARY_IPC = {
   save: "pond:remote-library-save",
   editTags: "pond:remote-library-edit-tags",
   edit: "pond:remote-library-edit",
+  editMany: "pond:remote-library-edit-many",
   folders: "pond:remote-library-folders",
   createFolder: "pond:remote-library-create-folder",
   organize: "pond:remote-library-organize",
@@ -34,6 +35,7 @@ const api: RemoteLibraryApi = {
   save: (url) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.save, { url }),
   editTags: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.editTags, input),
   edit: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.edit, input),
+  editMany: (input) => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.editMany, input),
   folders: () => ipcRenderer.invoke(REMOTE_LIBRARY_IPC.folders),
   createFolder: (name) =>
     ipcRenderer.invoke(REMOTE_LIBRARY_IPC.createFolder, { name }),
