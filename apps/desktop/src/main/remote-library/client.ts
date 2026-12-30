@@ -114,6 +114,11 @@ export interface RemoteThumbnail {
 }
 
 const SaveListSchema = z.array(ApiSaveSchema);
+/** What a narrowed Save list says it was narrowed to. */
+const NarrowedListSchema = z.object({
+  folderId: z.string().optional(),
+  tag: z.string().optional(),
+});
 const FolderListSchema = z.array(ApiFolderSchema);
 const TagListSchema = z.array(ApiTagSchema);
 const ViewListSchema = z.array(ApiViewSchema);
@@ -598,7 +603,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   ): Promise<RemoteSavesPage> {
     if (scope.kind !== "view") {
       /** The list route counts what the sidebar counts: Saves of any status, still fetching or failed included. */
-      const { data: listed } = await json("/saves/get", SaveListSchema, {
+      const { data: listed, meta } = await json("/saves/get", SaveListSchema, {
         method: "POST",
         body: {
           libraryId,
@@ -608,11 +613,17 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
             : { tag: scope.name }),
         },
       });
-      const inScope = (save: RemoteSave) =>
-        scope.kind === "folder"
-          ? save.folderIds.includes(scope.id)
-          : save.tags.includes(scope.name);
-      if (listed.every(inScope)) {
+      /**
+       * A server that narrowed the list names the folder or tag in its answer. Looking at the
+       * Saves instead could be fooled: an older server's first page may happen to sit in the folder.
+       */
+      const narrowedTo = NarrowedListSchema.safeParse(meta);
+      const took =
+        narrowedTo.success &&
+        (scope.kind === "folder"
+          ? narrowedTo.data.folderId === scope.id
+          : narrowedTo.data.tag === scope.name);
+      if (took) {
         return {
           saves: listed,
           hasMore: listed.length === REMOTE_BROWSE_LIMIT,
