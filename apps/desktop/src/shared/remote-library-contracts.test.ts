@@ -4,6 +4,7 @@ import {
   REMOTE_FOLDER_NAME_MAX,
   RemoteBulkEditInputSchema,
   RemoteOrganizeInputSchema,
+  RemoteScopeSchema,
 } from "./remote-library-contracts";
 
 /** What a page could send, shaped like a change or not. */
@@ -145,6 +146,25 @@ describe("an edit to several Saves the Remote Library window sends", () => {
     ];
     for (const input of refused) {
       expect(RemoteBulkEditInputSchema.safeParse(input).success).toBe(false);
+    }
+  });
+});
+
+describe("what the Remote Library window asks to list", () => {
+  it("takes the Library's fixed lists and nothing else by that kind", () => {
+    for (const place of ["inbox", "uncategorized", "untagged", "trash"]) {
+      expect(
+        RemoteScopeSchema.safeParse({ kind: "place", place }).success,
+      ).toBe(true);
+    }
+    const refused = [
+      { kind: "place", place: "hidden" },
+      { kind: "place", place: "" },
+      { kind: "place" },
+      { kind: "everything" },
+    ];
+    for (const input of refused) {
+      expect(RemoteScopeSchema.safeParse(input).success).toBe(false);
     }
   });
 });

@@ -10,6 +10,7 @@ import {
 import type {
   RemoteFolder,
   RemoteLibraryApi,
+  RemotePlace,
   RemoteScope,
   RemoteTag,
   RemoteTagGroup,
@@ -35,11 +36,61 @@ const REFRESH_MS = 15_000;
 const SLOW_REFRESH_EVERY = 4;
 
 /** Said when what the list was narrowed to was removed on the server by someone else. */
-const LOST_SCOPE: Record<RemoteScope["kind"], string> = {
+const LOST_SCOPE: Record<"folder" | "tag" | "view", string> = {
   folder: "That folder is no longer on the server. Showing all Saves.",
   tag: "That tag is no longer on the server. Showing all Saves.",
   view: "That Smart Folder is no longer on the server. Showing all Saves.",
 };
+
+/** The Library's fixed lists, as the sidebar names them, with what each says when it holds nothing. */
+const PLACES: ReadonlyArray<{
+  place: RemotePlace;
+  label: string;
+  emptyTitle: string;
+  emptyDescription: string;
+}> = [
+  {
+    place: "inbox",
+    label: "Inbox",
+    emptyTitle: "Inbox Is Empty",
+    emptyDescription: "Saves that need review on the server show up here.",
+  },
+  {
+    place: "uncategorized",
+    label: "Uncategorized",
+    emptyTitle: "No Uncategorized Saves",
+    emptyDescription: "Every Save in this Library is in a folder.",
+  },
+  {
+    place: "untagged",
+    label: "Untagged",
+    emptyTitle: "No Untagged Saves",
+    emptyDescription: "Every Save in this Library has a tag.",
+  },
+  {
+    place: "trash",
+    label: "Trash",
+    emptyTitle: "Trash Is Empty",
+    emptyDescription: "Saves moved to Trash on the server show up here.",
+  },
+];
+
+function placeOf(listing: Listing) {
+  const scope = listing.scope;
+  return scope?.kind === "place"
+    ? PLACES.find((entry) => entry.place === scope.place)
+    : undefined;
+}
+
+/** What to say after Saves come back from Trash. */
+function backFromTrashNote(asked: number, missing: number) {
+  return (
+    restoredNote(asked, missing) ??
+    (asked === 1
+      ? "1 Save is back in the Library."
+      : `${asked} Saves are back in the Library.`)
+  );
+}
 
 /** Said when a click would select more Saves than one edit can change. */
 const SELECTION_FULL = `You can select up to ${REMOTE_BULK_MAX} Saves at once.`;
@@ -304,11 +355,16 @@ function Details({
   onFolderCreated,
   onChange,
   onTrash,
+  onRestore,
+  restoring,
 }: {
   api: RemoteLibraryApi;
   save: RemoteSave;
   onChange: (save: RemoteSave) => void;
   onTrash: (save: RemoteSave) => void;
+  /** Brings a Save in Trash back to the Library. */
+  onRestore: (save: RemoteSave) => void;
+  restoring: boolean;
   folders: ReadonlyArray<RemoteFolder>;
   onFolderCreated: (folder: RemoteFolder) => void;
 }) {
@@ -353,15 +409,34 @@ function Details({
       {save.description ? (
         <p className={styles.text}>{save.description}</p>
       ) : null}
-      <Tags api={api} save={save} onChange={onChange} />
-      <Organize
-        api={api}
-        save={save}
-        folders={folders}
-        onFolderCreated={onFolderCreated}
-        onChange={onChange}
-        onTrash={onTrash}
-      />
+      {save.deletedAt === null ? (
+        <>
+          <Tags api={api} save={save} onChange={onChange} />
+          <Organize
+            api={api}
+            save={save}
+            folders={folders}
+            onFolderCreated={onFolderCreated}
+            onChange={onChange}
+            onTrash={onTrash}
+          />
+        </>
+      ) : (
+        <>
+          <p className={styles.text}>
+            In Trash on the server. Restore it to edit it.
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={restoring}
+            disabled={restoring}
+            onClick={() => onRestore(save)}
+          >
+            Restore from Trash
+          </Button>
+        </>
+      )}
       {body ? (
         <section>
           <h3 className={styles.label}>Text</h3>
@@ -373,11 +448,15 @@ function Details({
 }
 
 function emptyTitle(listing: Listing) {
+  const place = placeOf(listing);
+  if (place) return place.emptyTitle;
   if (listing.scope) return "No Saves Here";
   return listing.query ? "No Matches" : "No Saves Yet";
 }
 
 function emptyDescription(listing: Listing) {
+  const place = placeOf(listing);
+  if (place) return place.emptyDescription;
   if (listing.scope) return "Nothing in this Library is in here yet.";
   return listing.query
     ? "Nothing in this Library matches that search."
@@ -600,8 +679,10 @@ export function RemoteLibrary({
       if (busy || !current || current.saves.length > REMOTE_LIBRARY_MAX_PAGE) {
         return;
       }
-      /** A Smart Folder costs the server a query over up to 500 Saves each time, so it is read less often. */
-      if (current.scope?.kind === "view" && !everything) return;
+      /** A Smart Folder or a fixed list costs the server a query over up to 500 Saves each time, so it is read less often. */
+      const costly =
+        current.scope?.kind === "view" || current.scope?.kind === "place";
+      if (costly && !everything) return;
       busy = true;
       const before = changes.current;
       const asked = requests.current;
@@ -637,7 +718,8 @@ export function RemoteLibrary({
         loadViews(),
       ]);
       const scope = shown.current?.scope;
-      if (!active || !scope) return;
+      /** The Library's fixed lists are always there. */
+      if (!active || !scope || scope.kind === "place") return;
       const lost =
         scope.kind === "folder"
           ? folderList && !folderList.some((entry) => entry.id === scope.id)
@@ -833,6 +915,7 @@ export function RemoteLibrary({
   const chosen = selection.filter((id) => saves.some((save) => save.id === id));
   const selectedId = chosen.length === 1 ? (chosen[0] ?? null) : null;
   const selected = saves.find((save) => save.id === selectedId) ?? null;
+  const inTrash = scope?.kind === "place" && scope.place === "trash";
 
   /** Adds to the selection with Command or Control, extends it with Shift, and otherwise selects one Save. */
   const pick = (id: string, event: MouseEvent) => {
@@ -930,6 +1013,33 @@ export function RemoteLibrary({
     await load(listing ?? NEWEST, null);
   };
 
+  /** Brings Saves shown in Trash back to the Library; they leave the list. */
+  const [unTrashing, setUnTrashing] = useState(false);
+  const restoreFromTrash = async (ids: ReadonlyArray<string>) => {
+    if (unTrashing) return;
+    setUnTrashing(true);
+    try {
+      const result = await bulk.editMany({ kind: "restore", ids: [...ids] });
+      if (!result.ok) {
+        setSaveStatus(result.error);
+        void reloadAfterChange();
+        return;
+      }
+      clearSelection();
+      /**
+       * Undo goes with it: beside "is back in the Library" it would read as undoing the restore,
+       * and whatever else that Undo held is still listed here to restore.
+       */
+      setTrashed(null);
+      setSaveStatus(backFromTrashNote(ids.length, result.missing));
+      await reloadAfterChange();
+    } catch {
+      setSaveStatus("Pond couldn't send that change. Try again.");
+    } finally {
+      setUnTrashing(false);
+    }
+  };
+
   /** A refused edit may have been refused because the window is behind the server, so it reads again. */
   const refused = useCallback(
     (message: string) => {
@@ -1014,14 +1124,29 @@ export function RemoteLibrary({
       </div>
       <div className={styles.body}>
         <div className={styles.sidebar}>
-          <Button
-            variant="bare"
-            className={styles.all}
-            aria-pressed={Boolean(listing && !listing.scope && !listing.query)}
-            onClick={() => open(null)}
-          >
-            All Saves
-          </Button>
+          <nav className={styles.places} aria-label="Library">
+            <Button
+              variant="bare"
+              className={styles.all}
+              aria-pressed={Boolean(
+                listing && !listing.scope && !listing.query,
+              )}
+              onClick={() => open(null)}
+            >
+              All Saves
+            </Button>
+            {PLACES.map(({ place, label }) => (
+              <Button
+                key={place}
+                variant="bare"
+                className={styles.all}
+                aria-pressed={sameScope(scope, { kind: "place", place })}
+                onClick={() => open({ kind: "place", place })}
+              >
+                {label}
+              </Button>
+            ))}
+          </nav>
           <Folders
             api={api}
             folders={folders}
@@ -1105,9 +1230,31 @@ export function RemoteLibrary({
             onFolderCreated={addFolder}
             onChange={replaceSave}
             onTrash={removeTrashed}
+            onRestore={(save) => void restoreFromTrash([save.id])}
+            restoring={unTrashing}
           />
         ) : null}
-        {chosen.length > 1 ? (
+        {chosen.length > 1 && inTrash ? (
+          <aside className={styles.details} aria-label="Selected Saves">
+            <h2 className={styles["detail-title"]}>
+              {chosen.length} Saves Selected
+            </h2>
+            <p className={styles.text}>In Trash on the server.</p>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={unTrashing}
+              disabled={unTrashing}
+              onClick={() => void restoreFromTrash(chosen)}
+            >
+              Restore from Trash
+            </Button>
+            <Button size="sm" variant="ghost" onClick={clearSelection}>
+              Clear
+            </Button>
+          </aside>
+        ) : null}
+        {chosen.length > 1 && !inTrash ? (
           <Selection
             api={bulk}
             ids={chosen}

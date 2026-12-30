@@ -162,11 +162,21 @@ const FolderName = z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX);
 const EntryId = z.string().min(1).max(200);
 const TagName = z.string().trim().min(1).max(200);
 
-/** What the list of Saves is narrowed to: a folder, a tag or a Smart Folder. */
+/** The Library's fixed lists: what needs review, what is in no folder, what has no tag, and Trash. */
+export const REMOTE_PLACES = [
+  "inbox",
+  "uncategorized",
+  "untagged",
+  "trash",
+] as const;
+export type RemotePlace = (typeof REMOTE_PLACES)[number];
+
+/** What the list of Saves is narrowed to: a folder, a tag, a Smart Folder or one of the Library's fixed lists. */
 export const RemoteScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("folder"), id: EntryId }),
   z.object({ kind: z.literal("tag"), name: TagName }),
   z.object({ kind: z.literal("view"), id: EntryId }),
+  z.object({ kind: z.literal("place"), place: z.enum(REMOTE_PLACES) }),
 ]);
 export type RemoteScope = z.infer<typeof RemoteScopeSchema>;
 

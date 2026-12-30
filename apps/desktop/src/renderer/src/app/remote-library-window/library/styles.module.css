@@ -252,6 +252,13 @@
   flex-shrink: 0;
 }
 
+.places {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+  align-items: flex-start;
+}
+
 .all {
   display: block;
   padding: 0;

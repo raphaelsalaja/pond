@@ -289,6 +289,24 @@ function editRequest(libraryId: string, edit: RemoteEdit) {
       };
   }
 }
+/** How the Library query narrows to a folder, a tag or one of the Library's fixed lists. */
+function queryScope(
+  scope: Exclude<RemoteScope, { kind: "view" }>,
+): NonNullable<ApiLibraryQueryRequest["scope"]> {
+  if (scope.kind === "folder") return { folderIds: [scope.id] };
+  if (scope.kind === "tag") return { tag: scope.name };
+  switch (scope.place) {
+    case "inbox":
+      return { inbox: "review" };
+    case "uncategorized":
+      return { uncategorized: true };
+    case "untagged":
+      return { untagged: true };
+    case "trash":
+      return { deletedOnly: true };
+  }
+}
+
 /** The route and body for an edit to several Saves; the server checks the body against its own schema. */
 function bulkRequest(libraryId: string, edit: RemoteBulkEdit) {
   const many = { libraryId, ids: edit.ids };
@@ -673,7 +691,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     libraryId: string,
     scope: RemoteScope,
   ): Promise<RemoteSavesPage> {
-    if (scope.kind !== "view") {
+    if (scope.kind === "folder" || scope.kind === "tag") {
       /** The list route counts what the sidebar counts: Saves of any status, still fetching or failed included. */
       const { data: listed, meta } = await json("/saves/get", SaveListSchema, {
         method: "POST",
@@ -706,12 +724,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     const narrowed: Partial<ApiLibraryQueryRequest> =
       scope.kind === "view"
         ? await viewRequest(scope.id)
-        : {
-            scope:
-              scope.kind === "folder"
-                ? { folderIds: [scope.id] }
-                : { tag: scope.name },
-          };
+        : { scope: queryScope(scope) };
     const { data } = await queried(scope, {
       ...narrowed,
       libraryId,

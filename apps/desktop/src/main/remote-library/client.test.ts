@@ -11,10 +11,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   REMOTE_BROWSE_LIMIT,
+  REMOTE_PLACES,
   REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteBulkEdit,
+  RemotePlace,
   RemoteEdit,
 } from "../../shared/remote-library-contracts";
 import { registerPondOperations } from "../core/agent/operations";
@@ -782,6 +784,114 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     });
     await client.organize(libraryId, { kind: "folder.delete", id: folder.id });
     await client.organize(libraryId, { kind: "folder.delete", id: empty.id });
+  });
+
+  it("lists the Inbox, Uncategorized, Untagged and Trash, and refuses them for a wrong token or another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    /**
+     * The server's query lists finished Saves, and an edit to a finished Save wants its metadata
+     * file, which these rows don't have. So the Save is marked finished only while it is listed.
+     */
+    const ids = async (place: RemotePlace) => {
+      await listable("save-1", true);
+      const page = await client.browse(libraryId, { kind: "place", place });
+      await listable("save-1", false);
+      return page.saves.map((save) => save.id);
+    };
+    const database = await getDb();
+    const inInbox = (id: string, state: "review" | null) =>
+      database
+        .update(saves)
+        .set({ inboxState: state })
+        .where(eq(saves.id, id))
+        .run();
+
+    /** Earlier tests leave tags and folders on the Save; they are taken off here and put back at the end. */
+    const before = await client.save("save-1");
+    if (before.tags.length > 0) {
+      await client.editTags({
+        libraryId,
+        id: "save-1",
+        add: [],
+        remove: before.tags,
+      });
+    }
+    if (before.folderIds.length > 0) {
+      await client.edit(libraryId, {
+        kind: "folders",
+        id: "save-1",
+        add: [],
+        remove: before.folderIds,
+      });
+    }
+    expect(await ids("untagged")).toContain("save-1");
+    expect(await ids("uncategorized")).toContain("save-1");
+    expect(await ids("inbox")).not.toContain("save-1");
+    expect(await ids("trash")).not.toContain("save-1");
+
+    const folder = await client.createFolder(libraryId, "Sorted");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["sorted"],
+      remove: [],
+    });
+    inInbox("save-1", "review");
+    expect(await ids("untagged")).not.toContain("save-1");
+    expect(await ids("uncategorized")).not.toContain("save-1");
+    expect(await ids("inbox")).toEqual(["save-1"]);
+
+    /** Trash lists what was moved there, marked as in Trash, and nothing else. */
+    await client.edit(libraryId, { kind: "trash", id: "save-1" });
+    const trashed = await client.browse(libraryId, {
+      kind: "place",
+      place: "trash",
+    });
+    expect(trashed.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(trashed.saves[0]?.deletedAt).toEqual(expect.any(Number));
+    expect(await ids("inbox")).toEqual([]);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    /** One wrong token is enough here: the server counts them, and stops answering after a few. */
+    await expect(
+      stranger.browse(libraryId, { kind: "place", place: "trash" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    for (const place of REMOTE_PLACES) {
+      await expect(
+        client.browse("another-library", { kind: "place", place }),
+      ).rejects.toMatchObject({ kind: "response" });
+    }
+
+    /** Restore brings it back out of Trash, as the window's button does. */
+    expect(
+      await client.editMany(libraryId, { kind: "restore", ids: ["save-1"] }),
+    ).toEqual({ changed: 1, ids: ["save-1"], missing: 0 });
+    expect(await ids("trash")).toEqual([]);
+
+    inInbox("save-1", null);
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: before.tags,
+      remove: ["sorted"],
+    });
+    await client.organize(libraryId, { kind: "folder.delete", id: folder.id });
+    if (before.folderIds.length > 0) {
+      await client.edit(libraryId, {
+        kind: "folders",
+        id: "save-1",
+        add: before.folderIds,
+        remove: [],
+      });
+    }
+    expect((await client.save("save-1")).tags).toEqual(before.tags);
   });
 
   it("lists the Saves in a folder, with a tag and in a Smart Folder", async () => {

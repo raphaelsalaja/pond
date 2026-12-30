@@ -477,4 +477,35 @@ exports.run = async (ctx) => {
   );
   await ctx.wait(600);
   await ctx.shot("14-selection", on);
+
+  /** The three go to Trash, show up in the Trash list, and one comes back from there. */
+  const pressNamed = (name) =>
+    ctx.eval(
+      `[...document.querySelectorAll("button")].find((element) => element.textContent.trim() === ${JSON.stringify(name)}).click()`,
+      on,
+    );
+  const says = (text) => () =>
+    ctx.eval(`document.body.textContent.includes(${JSON.stringify(text)})`, on);
+  const live = (await serverSavesList(port)).length;
+  await pressNamed("Move to Trash");
+  await ctx.waitFor(says("Moved 3 Saves to Trash on the server."), 10_000);
+  await pressNamed("Trash");
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('nav[aria-label="Library"] button[aria-pressed="true"]')?.textContent === "Trash" && document.querySelectorAll('ul[aria-label="Saves"] li').length >= 3`,
+        on,
+      ),
+    10_000,
+  );
+  await clickCard(0, false);
+  await ctx.waitFor(says("In Trash on the server."), 10_000);
+  await ctx.wait(600);
+  await ctx.shot("15-trash", on);
+  await pressNamed("Restore from Trash");
+  await ctx.waitFor(says("1 Save is back in the Library."), 10_000);
+  await ctx.waitFor(
+    async () => (await serverSavesList(port)).length === live - 2,
+    10_000,
+  );
 };
