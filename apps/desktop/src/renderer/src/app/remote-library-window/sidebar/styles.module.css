@@ -13,6 +13,7 @@
 }
 
 .title {
+  flex: none;
   margin: 0;
   font-size: var(--ds-text-mini);
   font-weight: var(--ds-weight-medium);
