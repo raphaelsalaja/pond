@@ -5,6 +5,7 @@ import type {
   RemoteTag,
   RemoteTagGroup,
   RemoteLibraryApi,
+  RemoteScope,
   RemoteServer,
 } from "@shared/remote-library-contracts";
 import { act } from "react";
@@ -72,6 +73,8 @@ export function fakeApi() {
   const heldList = { until: Promise.resolve() };
   /** Holds the next read of the folders only; later reads answer at once. */
   const heldFolders = { until: Promise.resolve() };
+  /** The Saves waiting for review in the server's Inbox. */
+  const inbox = new Set<string>();
   /** Makes the next edit to several Saves go unanswered. */
   const many = { unreachable: false };
   /** Holds the next read of a folder, tag or Smart Folder, or makes it fail. */
@@ -96,6 +99,34 @@ export function fakeApi() {
       ];
     }
     return Math.max(changed, 1);
+  };
+  /**
+   * What the server lists for a folder, a tag or a fixed list. Its fixed lists come from the
+   * Library query, which leaves out Saves still being fetched, except in Trash.
+   */
+  const listedIn = (
+    from: Exclude<RemoteScope, { kind: "view" }>,
+  ): Array<ApiSave> => {
+    if (from.kind === "place" && from.place === "trash") {
+      return trash.map((save) => ({
+        ...save,
+        deletedAt: save.deletedAt ?? 1_700_000_100_000,
+      }));
+    }
+    return stored.flatMap((save) => {
+      const listed =
+        from.kind === "folder"
+          ? save.folderIds.includes(from.id)
+          : from.kind === "tag"
+            ? save.tags.includes(from.name)
+            : save.status === "complete" &&
+              (from.place === "inbox"
+                ? inbox.has(save.id)
+                : from.place === "uncategorized"
+                  ? save.folderIds.length === 0
+                  : save.tags.length === 0);
+      return listed ? [{ ...save }] : [];
+    });
   };
   const api: RemoteLibraryApi = {
     state: async () =>
@@ -134,17 +165,7 @@ export function fakeApi() {
           ? viewList.find((view) => view.id === scope.id)?.from
           : scope;
       /** The server answers with what it held when asked, however late the answer arrives. */
-      const saves = from
-        ? stored.flatMap((save) =>
-            (
-              from.kind === "folder"
-                ? save.folderIds.includes(from.id)
-                : save.tags.includes(from.name)
-            )
-              ? [{ ...save }]
-              : [],
-          )
-        : null;
+      const saves = from ? listedIn(from) : null;
       const refused = browsing.fails;
       browsing.fails = false;
       const wait = browsing.until;
@@ -485,6 +506,7 @@ export function fakeApi() {
     failBrowse,
     many,
     trash,
+    inbox,
     holdTags,
     reads,
     stored,
