@@ -82,6 +82,23 @@ async function folderWith(name: string, file: string, contents: string) {
   return directory;
 }
 
+/** Lets the test move the watcher's clock, so a scan due in a second runs now. */
+const WATCHER_CLOCK = ["Date", "setInterval", "clearInterval"] as const;
+
+/**
+ * Waits for what the watcher's scans bring about. The watcher scans once a second, so each
+ * look moves its clock a second on and the next scan starts at once.
+ */
+function scanned<T>(check: () => T | Promise<T>, timeout: number): Promise<T> {
+  return vi.waitFor(
+    () => {
+      vi.advanceTimersByTime(1000);
+      return check();
+    },
+    { timeout, interval: 10 },
+  );
+}
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "pond-auto-import-test-"));
   await mkdir(join(root, "library"));
@@ -101,7 +118,7 @@ afterEach(async () => {
 it("keeps every added folder and imports from each of them", async () => {
   const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
   const screenshots = await folderWith("Screenshots", "shot.txt", "shot");
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: [...WATCHER_CLOCK] });
 
   const first = await autoImport.edit((current) =>
     addWatchedFolder(current, inspiration),
@@ -119,7 +136,7 @@ it("keeps every added folder and imports from each of them", async () => {
 
   vi.setSystemTime(Date.now() + 5000);
   /** A file is logged after it imports, so wait for the log, not the import. */
-  await vi.waitFor(
+  await scanned(
     async () =>
       expect(
         (await autoImport.status()).folders.map((folder) => [
@@ -130,7 +147,7 @@ it("keeps every added folder and imports from each of them", async () => {
         ["Inspiration", ["moodboard.txt"]],
         ["Screenshots", ["shot.txt"]],
       ]),
-    { timeout: 5000 },
+    5000,
   );
   expect(imported.toSorted()).toEqual(["mood", "shot"]);
   expect(owners.toSorted()).toEqual([`mood:${first.id}`, `shot:${second.id}`]);
@@ -188,7 +205,7 @@ it("lets the outer of two nested folders saved earlier scan their files", async 
       label: null,
     },
   ];
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: [...WATCHER_CLOCK] });
 
   await autoImport.start();
   vi.setSystemTime(Date.now() + 5000);
@@ -199,13 +216,13 @@ it("lets the outer of two nested folders saved earlier scan their files", async 
         folder.history.map((entry) => entry.name).toSorted(),
       ]),
     );
-  await vi.waitFor(
+  await scanned(
     async () =>
       expect((await history())["folder-desktop"]).toEqual([
         "note.txt",
         "shot.txt",
       ]),
-    { timeout: 5000 },
+    5000,
   );
 
   expect((await history())["folder-screenshots"]).toEqual([]);
@@ -294,7 +311,7 @@ it("watches once when started twice at the same moment", async () => {
 it("imports an album added from a link beside a folder on disk", async () => {
   const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
   album = { name: "Phone", files: ["shot-1", "shot-2"] };
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: [...WATCHER_CLOCK] });
 
   await autoImport.edit((current) => addWatchedFolder(current, inspiration));
   const added = await autoImport.edit((current) =>
@@ -303,18 +320,15 @@ it("imports an album added from a link beside a folder on disk", async () => {
   if (!added.ok) throw new Error("Album was not added");
 
   vi.setSystemTime(Date.now() + 5000);
-  await vi.waitFor(
-    async () => {
-      const status = await autoImport.status();
-      expect(
-        status.folders.map((folder) =>
-          folder.history.map((entry) => entry.name).toSorted(),
-        ),
-      ).toEqual([["moodboard.txt"], ["shot-1.txt", "shot-2.txt"]]);
-      expect(status.folders[1]?.remote?.name).toBe("Phone");
-    },
-    { timeout: 8000 },
-  );
+  await scanned(async () => {
+    const status = await autoImport.status();
+    expect(
+      status.folders.map((folder) =>
+        folder.history.map((entry) => entry.name).toSorted(),
+      ),
+    ).toEqual([["moodboard.txt"], ["shot-1.txt", "shot-2.txt"]]);
+    expect(status.folders[1]?.remote?.name).toBe("Phone");
+  }, 8000);
   expect(imported.toSorted()).toEqual(["mood", "shot-1", "shot-2"]);
   expect(owners).toContain(`shot-1:${added.id}`);
   const [, remote] = (await autoImport.status()).folders;
@@ -338,10 +352,12 @@ it("keeps importing from disk, and stops at once, while an album's file hangs", 
   album = { name: "Phone", files: ["video"] };
   stuck.add("video");
 
+  vi.useFakeTimers({ toFake: [...WATCHER_CLOCK] });
+
   await autoImport.edit((current) => addRemoteFolder(current, albumLink, null));
   await autoImport.edit((current) => addWatchedFolder(current, inspiration));
 
-  await vi.waitFor(() => expect(imported).toEqual(["mood"]), { timeout: 8000 });
+  await scanned(() => expect(imported).toEqual(["mood"]), 8000);
 
   /** Stopping ends the download rather than waiting for it, or this test would never finish. */
   await autoImport.stop();
