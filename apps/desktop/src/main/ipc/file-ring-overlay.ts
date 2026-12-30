@@ -17,6 +17,7 @@ import { dropIntoFolder } from "../core/file-ring-overlay/drop";
 import type { OverlayDropDeps } from "../core/file-ring-overlay/drop";
 import { addSavesToFolder, listFolders } from "../core/folders";
 import { importFiles } from "../core/import-files";
+import { inShownLibrary } from "../core/open-library";
 import { getPrefs } from "../core/prefs";
 import { resolveSaveDrop } from "../core/save-drag-session";
 import { querySidebarCounts } from "../core/sidebar-counts";
@@ -28,8 +29,13 @@ import {
   resolveShellHint,
   runLibraryMenuAction,
 } from "../window";
-import { safeHandle } from "./helpers";
+import { libraryHandle, safeHandle } from "./helpers";
 import { savesImportSourceQueries } from "./queries/saves-import-sources";
+
+/** What the ring shows, read from the Library the window shows. */
+export function loadFileRingSnapshot(): Promise<FileRingOverlaySnapshot> {
+  return inShownLibrary(loadSnapshot);
+}
 
 async function loadSnapshot(): Promise<FileRingOverlaySnapshot> {
   const [prefs, folders, db, shell] = await Promise.all([
@@ -59,7 +65,8 @@ async function loadSnapshot(): Promise<FileRingOverlaySnapshot> {
 }
 
 async function openFileRing(): Promise<void> {
-  await openFileRingOverlay(await loadSnapshot());
+  /** The overlay window belongs to the app, so only its contents are read inside the Library. */
+  await openFileRingOverlay(await loadFileRingSnapshot());
 }
 
 export async function toggleFileRing(): Promise<void> {
@@ -112,7 +119,7 @@ export function registerFileRingOverlayIpc(): void {
     const id = overlayMenuAction(target.action);
     if (id) await runLibraryMenuAction(id);
   });
-  safeHandle(FILE_RING_OVERLAY_IPC.drop, (event, raw) => {
+  libraryHandle(FILE_RING_OVERLAY_IPC.drop, (event, raw) => {
     assertOwner(event.sender.id);
     return dropIntoFolder(FileRingOverlayDropSchema.parse(raw), DROP_DEPS);
   });

@@ -12,7 +12,7 @@ import { registerCombineImagesWindowIpc } from "./core/combine-images-window";
 import { ensureDefaultLibrary } from "./core/ensure-default-library";
 import { startMachinePace } from "./core/machine-pace";
 import { getPrefs, subscribePrefs } from "./core/prefs";
-import { getDb, setLibraryHost } from "./db";
+import { openLibrary, setLibraryHost } from "./db";
 import {
   deepLinkArg,
   handleDeepLink,
@@ -401,7 +401,7 @@ void app
         /** The renderer starts in its own process meanwhile, so the handlers it calls load in parallel with it. */
         setImmediate(loadWindowHandlers);
         win.once("ready-to-show", () => {
-          getDb().catch((cause: unknown) => {
+          openLibrary().catch((cause: unknown) => {
             log.warn("[pond] early index open failed; retrying", cause);
           });
         });
@@ -421,7 +421,7 @@ void app
 
     const [tokenResult, dbResult] = await Promise.allSettled([
       ensureIngestToken(),
-      getDb(),
+      openLibrary(),
     ]);
     if (tokenResult.status === "rejected") {
       log.error("[pond] ingest token init failed", tokenResult.reason);

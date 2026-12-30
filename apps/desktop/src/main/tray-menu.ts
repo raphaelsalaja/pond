@@ -5,6 +5,7 @@ import { blankDocumentDef } from "../shared/blank-documents";
 import { resolveShortcuts } from "../shared/shortcuts";
 import { listInstalledBlankDocuments } from "./core/blank-documents";
 import { readLibraryIdentity } from "./core/library-identity";
+import { inShownLibrary } from "./core/open-library";
 import { readQueueSummary } from "./core/pipeline/queue-summary";
 import { getPrefs } from "./core/prefs";
 import { getDb } from "./db";
@@ -29,10 +30,7 @@ export async function buildMenu(
   inflight: number;
   dotSize: TrayDotSize;
 }> {
-  const [status, prefs] = await Promise.all([
-    loadTrayStatus(inflight),
-    getPrefs().catch(() => null),
-  ]);
+  const [status, prefs] = await loadTrayContents(inflight);
   const template = buildTrayTemplate(
     status,
     {
@@ -55,6 +53,15 @@ export async function buildMenu(
       prefs?.quickCapture.menuBarDotSize ??
       DEFAULT_PREFS.quickCapture.menuBarDotSize,
   };
+}
+
+/** The menu belongs to the app, so only what it shows is read inside the Library the window shows. */
+export function loadTrayContents(
+  inflight: number,
+): Promise<[TrayStatusInput, Awaited<ReturnType<typeof getPrefs>> | null]> {
+  return inShownLibrary(() =>
+    Promise.all([loadTrayStatus(inflight), getPrefs().catch(() => null)]),
+  );
 }
 
 async function loadTrayStatus(inflight: number): Promise<TrayStatusInput> {
