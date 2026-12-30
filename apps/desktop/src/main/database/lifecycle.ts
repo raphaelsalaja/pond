@@ -431,14 +431,17 @@ export function shrinkDbMemory(): void {
 
 export function closeDb(): void {
   const closing = primary;
+  if (closing) {
+    /** Closing writes to the index, so it comes before this process gives the Library up. */
+    try {
+      closing.db.$raw.close();
+    } catch (error) {
+      log.warn("[pond db] close failed", error);
+    }
+  }
   /** Released while the entry is still listed, so its hold goes with it. */
   releaseHeldLibrary();
   if (!closing) return;
-  try {
-    closing.db.$raw.close();
-  } catch (error) {
-    log.warn("[pond db] close failed", error);
-  }
   openLibraries.delete(closing.paths.libraryId);
   primary = null;
 }

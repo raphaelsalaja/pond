@@ -195,6 +195,24 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(readHolder(file)).toBeNull();
   });
 
+  it("closes the index before it lets go of the Library", async () => {
+    setLibraryHost("app");
+    const { $raw: sqlite } = await getDb();
+    const file = holderFile(resolvePaths());
+    const close = sqlite.close.bind(sqlite);
+    let heldAtClose: boolean | undefined;
+    sqlite.close = () => {
+      heldAtClose = readHolder(file) !== null;
+      return close();
+    };
+
+    closeDb();
+
+    expect(heldAtClose).toBe(true);
+    expect(sqlite.open).toBe(false);
+    expect(readHolder(file)).toBeNull();
+  });
+
   it("lets go when the app quits without closing the Library", async () => {
     setLibraryHost("app");
     await getDb();
