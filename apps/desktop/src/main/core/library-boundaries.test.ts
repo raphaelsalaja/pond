@@ -15,7 +15,12 @@ import { requestNative } from "../native/client";
 import { startNativeServer, stopNativeServer } from "../native/server";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { createTrayController } from "../tray-controller";
+import {
+  resumeLibraryTransfers,
+  stopLibraryTransfers,
+} from "./library-transfers";
 import { inOpenLibrary } from "./open-library";
+import { reconcileLibrary } from "./scan";
 
 function nativeAvailable(): boolean {
   try {
@@ -165,6 +170,21 @@ describe.skipIf(!nativeAvailable())(
         { root: first, open: false },
         { root: next, open: true },
       ]);
+    });
+
+    it("ends a scan cut short by a switch, and never starts it over in the Library that closed", async () => {
+      const scan = inOpenLibrary(reconcileLibrary);
+      const ended = expect(scan).rejects.toThrow(
+        "The Library closed before its scan ended.",
+      );
+      /** Long enough for the scan to start, and too short for its first read of the folder to end. */
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+
+      await stopLibraryTransfers("interrupt");
+      await switchLibrary();
+      resumeLibraryTransfers();
+
+      await ended;
     });
 
     it("runs a window's call in the Library shown now, when its listener was made in another", async () => {

@@ -43,6 +43,17 @@ export function inShownLibrary<T>(run: () => Promise<T>): Promise<T> {
   });
 }
 
+/**
+ * Whether the Library the running code is in is still open. Work that waits out a Library
+ * change asks this before it carries on: inside a Library its folder never changes, so only
+ * the index tells it that the Library has closed. Outside any Library there is nothing to
+ * have closed.
+ */
+export function libraryStillOpen(): boolean {
+  const library = guestLibrary.getStore();
+  return !library || library.db.$raw.open;
+}
+
 function enter<T>(
   { paths, db }: { paths: PondPaths; db: Db },
   run: () => Promise<T>,
