@@ -105,6 +105,7 @@ async function openPond(
     startLaunchSync({
       ...deps,
       syncAll: () => lastFullFetch.run(() => fetchAll("launch")),
+      inLibrary: (run) => run(),
     });
   const timer = setInterval(() => void tick(), MINUTE);
   await launchFetch();
