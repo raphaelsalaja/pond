@@ -118,25 +118,35 @@ export interface ArenaLinkJobDeps {
   settle: (saveIds: ReadonlyArray<string>) => Promise<void>;
   converted: (saveIds: ReadonlyArray<string>) => Promise<ReadonlySet<string>>;
   restore: () => Promise<void>;
+  /** Whether the Library the conversion started in has closed. The conversion stops there. */
+  closed?: () => boolean;
 }
 
-const defaultDeps: ArenaLinkJobDeps = {
-  batchSize: BATCH_SIZE,
-  list: async () => listUnconvertedArenaLinks(await getDb()),
-  queue: async (saveId) =>
-    (
-      await refreshSave(saveId, {
-        harvestPayload: { force: true, linkedPage: true },
-        harvestSource: "web",
-      })
-    ).ok,
-  settle: async (saveIds) => {
-    const db = await getDb();
-    while (countIngesting(db, saveIds) > 0) await delay(SETTLE_POLL_MS);
-  },
-  converted: async (saveIds) => convertedArenaLinks(await getDb(), saveIds),
-  restore: async () => restoreLinkedPageHarvests(await getDb()),
-};
+/**
+ * The conversion's steps for one Library. Its index is read once, when the conversion
+ * starts, so a conversion that outlives a Library switch never reads the next Library.
+ */
+function libraryDeps(db: Db): ArenaLinkJobDeps {
+  return {
+    batchSize: BATCH_SIZE,
+    list: async () => listUnconvertedArenaLinks(db),
+    queue: async (saveId) =>
+      (
+        await refreshSave(saveId, {
+          harvestPayload: { force: true, linkedPage: true },
+          harvestSource: "web",
+        })
+      ).ok,
+    settle: async (saveIds) => {
+      while (db.$raw.open && countIngesting(db, saveIds) > 0) {
+        await delay(SETTLE_POLL_MS);
+      }
+    },
+    converted: async (saveIds) => convertedArenaLinks(db, saveIds),
+    restore: async () => restoreLinkedPageHarvests(db),
+    closed: () => !db.$raw.open,
+  };
+}
 
 let running: Promise<ArenaLinkConversion> | null = null;
 
@@ -150,12 +160,15 @@ export async function countUnconvertedArenaLinks(): Promise<number> {
 
 export async function convertArenaLinks(
   onProgress?: (progress: ArenaLinkConversionProgress) => void,
-  deps: ArenaLinkJobDeps = defaultDeps,
+  deps?: ArenaLinkJobDeps,
 ): Promise<ArenaLinkConversion | { ok: false; reason: "already_running" }> {
   if (running) return { ok: false, reason: "already_running" };
-  running = runConversion(onProgress, deps).finally(() => {
-    running = null;
-  });
+  running = (async () =>
+    runConversion(onProgress, deps ?? libraryDeps(await getDb())))().finally(
+    () => {
+      running = null;
+    },
+  );
   return running;
 }
 
@@ -163,6 +176,7 @@ async function runConversion(
   onProgress: ((progress: ArenaLinkConversionProgress) => void) | undefined,
   deps: ArenaLinkJobDeps,
 ): Promise<ArenaLinkConversion> {
+  const closed = () => deps.closed?.() ?? false;
   await deps.restore();
   const ids = await deps.list();
   const progress: ArenaLinkConversionProgress = {
@@ -176,11 +190,15 @@ async function runConversion(
     const batch = ids.slice(start, start + deps.batchSize);
     const queued: Array<string> = [];
     for (const id of batch) {
+      /** Queueing works on the open Library, which is no longer this one. */
+      if (closed()) break;
       if (await deps.queue(id)) {
         queued.push(id);
       }
     }
+    if (closed()) break;
     await deps.settle(queued);
+    if (closed()) break;
     const converted = await deps.converted(batch);
     await deps.restore();
     progress.processed += batch.length;

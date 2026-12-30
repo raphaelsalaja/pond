@@ -262,6 +262,27 @@ describe("Are.na Link conversion", () => {
     await expect(first).resolves.toMatchObject({ ok: true, converted: 1 });
   });
 
+  it("stops once its Library has closed, and queues nothing more", async () => {
+    const library = fakeLibrary(["a", "b", "c", "d", "e"]);
+    let open = true;
+    const queue = library.deps.queue;
+
+    const result = await convertArenaLinks(undefined, {
+      ...library.deps,
+      /** The user opens another Library while the first batch is queued. */
+      queue: async (id) => {
+        const queued = await queue(id);
+        if (id === "b") open = false;
+        return queued;
+      },
+      closed: () => !open,
+    });
+
+    expect(library.queued).toEqual(["a", "b"]);
+    expect(library.settled).toEqual([]);
+    expect(result).toMatchObject({ ok: true, processed: 0, total: 5 });
+  });
+
   it("resumes after an interruption with only the saves left to convert", async () => {
     const library = fakeLibrary(["a", "b", "c", "d", "e"]);
     library.interruptAfter(1);
