@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
+import { libraryJob } from "../crons";
 import { guestLibrary, outsideLibrary } from "../database/guest";
 import { closeDb, getDb, setLibraryHost } from "../db";
 import { apiRuntime, inLibrary } from "../http/api-runtime";
@@ -142,6 +143,28 @@ describe.skipIf(!nativeAvailable())(
       await refreshed.promise;
 
       expect(builds).toEqual([null, null]);
+    });
+
+    it("keeps a scheduled job in the Library shown when it started, and starts the next run in the one shown then", async () => {
+      const opened = await getDb();
+      const switched = Promise.withResolvers<void>();
+      const runs: Array<{ root: string | null; open: boolean }> = [];
+      const job = libraryJob(async () => {
+        await switched.promise;
+        runs.push({ root: entered(), open: (await getDb()).$raw.open });
+      });
+
+      const early = job();
+      await switchLibrary();
+      switched.resolve();
+      await early;
+      await job();
+
+      expect(opened.$raw.open).toBe(false);
+      expect(runs).toEqual([
+        { root: first, open: false },
+        { root: next, open: true },
+      ]);
     });
 
     it("runs a window's call in the Library shown now, when its listener was made in another", async () => {
