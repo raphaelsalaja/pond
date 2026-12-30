@@ -34,6 +34,7 @@ function library() {
   const db = wrapSqlite(sqlite);
   const bulkEdits: Array<BulkEdit> = [];
   const assignments: Array<FolderAssignment> = [];
+  const renames: Array<{ id: string; title: string }> = [];
   const runtime: ApiRuntime = {
     getDb: async () => db,
     libraryId: () => "lib-1",
@@ -58,8 +59,12 @@ function library() {
     async assignFolders(input) {
       assignments.push(input);
     },
+    async renameSave(input) {
+      renames.push(input);
+      return { changed: 1 };
+    },
   };
-  return { sqlite, runtime, bulkEdits, assignments };
+  return { sqlite, runtime, bulkEdits, assignments, renames };
 }
 
 type Library = ReturnType<typeof library>;
@@ -220,6 +225,28 @@ describe.skipIf(!nativeSqliteAvailable())("Local API", () => {
     expect(response.status).toBe(404);
     expect((await response.json()).error.code).toBe("folder_not_found");
     expect(lib.assignments).toEqual([]);
+  });
+
+  it("renames one Save with a trimmed name of 1 to 200 characters", async () => {
+    seed(lib, "a", { title: "Old" });
+    const response = await post(lib, "/title", { id: "a", title: "  Quay  " });
+    expect((await response.json()).data).toEqual({ changed: 1 });
+    expect(lib.renames).toEqual([{ id: "a", title: "Quay" }]);
+
+    for (const title of ["", "   ", "a".repeat(201), null, 7]) {
+      const invalid = await post(lib, "/title", { id: "a", title });
+      expect(invalid.status).toBe(422);
+    }
+    const missing = await post(lib, "/title", { id: "ghost", title: "Quay" });
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).error.code).toBe("save_not_found");
+    const elsewhere = await post(lib, "/title", {
+      libraryId: "another-library",
+      id: "a",
+      title: "Quay",
+    });
+    expect((await elsewhere.json()).error.code).toBe("library_mismatch");
+    expect(lib.renames).toHaveLength(1);
   });
 
   it("reads and writes favorites", async () => {

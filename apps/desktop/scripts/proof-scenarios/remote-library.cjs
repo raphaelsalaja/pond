@@ -273,10 +273,77 @@ exports.run = async (ctx) => {
     10_000,
     on,
   );
+  /** A tag goes into a group picked from the groups that exist. */
+  const menuHas = (item) => () =>
+    ctx.eval(
+      `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === ${JSON.stringify(item)})`,
+      on,
+    );
+  const pickOpen = (item) =>
+    ctx.eval(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === ${JSON.stringify(item)}).click()`,
+      on,
+    );
   await pick("Actions for tag reference", "Add to Group");
-  await reply("Sources", "Add");
+  await ctx.waitFor(menuHas("Sources"), 10_000);
+  await ctx.wait(400);
+  await ctx.shot("07-add-to-group", on);
+  await pickOpen("Sources");
   await ctx.waitFor(
     async () => (await sidebar("Tag Groups")) === "Sources1|reference1",
+    10_000,
+  );
+  /** A tag no Save has yet, made from the sidebar. */
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Tags"] button')].find((entry) => entry.textContent.trim() === "New Tag").click()`,
+    on,
+  );
+  await reply("to sort", "Create");
+  await ctx.waitFor('button[aria-label="Actions for tag to sort"]', 10_000, on);
+  /** Converting a tag to a group asks first: it takes the tag off its Saves. */
+  await pick("Actions for tag to sort", "Convert to Group");
+  await ctx.waitFor('[role="alertdialog"]', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("07-convert-to-group", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Convert").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    'button[aria-label="Actions for group to sort"]',
+    10_000,
+    on,
+  );
+  /** Merging a group into another asks first, then moves its tags across. */
+  await pick("Actions for tag harbour", "Add to Group");
+  await ctx.waitFor(menuHas("to sort"), 10_000);
+  await pickOpen("to sort");
+  await ctx.waitFor(
+    'button[aria-label="Actions for harbour in to sort"]',
+    10_000,
+    on,
+  );
+  await pick("Actions for group to sort", "Merge Into");
+  await ctx.waitFor(menuHas("Sources"), 10_000);
+  await pickOpen("Sources");
+  await ctx.waitFor('[role="alertdialog"]', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("07-merge-groups", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Merge").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () =>
+      (await sidebar("Tag Groups")) === "Sources2|reference1|harbour0",
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `!document.querySelector('[role="alertdialog"]:not([data-closed])')`,
+        on,
+      ),
     10_000,
   );
   await ctx.wait(400);
@@ -356,6 +423,32 @@ exports.run = async (ctx) => {
   );
   await ctx.wait(400);
   await ctx.shot("09-organized", on);
+
+  /** Rename the Save: the dialog starts from its name, and the server stores the new one. */
+  const renameSave = () =>
+    ctx.eval(
+      `[...document.querySelectorAll('[aria-label="Save Details"] button')].find((b) => b.textContent.trim() === "Rename").click()`,
+      on,
+    );
+  await renameSave();
+  await ctx.waitFor('[role="dialog"] input', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("09-rename-save", on);
+  await reply("Cover reference", "Rename");
+  await ctx.waitFor(
+    async () => (await tagged()).title === "Cover reference",
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('[aria-label="Save Details"] h2')?.textContent === "Cover reference" && !document.querySelector('[role="dialog"]:not([data-closed])')`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("09-save-renamed", on);
 
   const { id } = await tagged();
   await ctx.eval(
@@ -445,4 +538,141 @@ exports.run = async (ctx) => {
   );
   await ctx.wait(600);
   await ctx.shot("13-smart-folder", on);
+
+  /** Several Saves selected with Shift, then tagged in one edit. */
+  const clickCard = (index, shiftKey) =>
+    ctx.eval(
+      `document.querySelectorAll('ul[aria-label="Saves"] button')[${index}].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: ${shiftKey} }))`,
+      on,
+    );
+  await clickCard(0, false);
+  await clickCard(2, true);
+  await ctx.waitFor('input[aria-label="Add Tag to Selected"]', 10_000, on);
+  await ctx.eval(
+    `(() => {
+      const input = document.querySelector('input[aria-label="Add Tag to Selected"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "set");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form.requestSubmit();
+    })()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () =>
+      (await serverSavesList(port)).filter((save) => save.tags.includes("set"))
+        .length === 3,
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(`document.body.textContent.includes("Changed 3 Saves.")`, on),
+    10_000,
+  );
+  await ctx.wait(600);
+  await ctx.shot("14-selection", on);
+
+  const pressNamed = (name) =>
+    ctx.eval(
+      `[...document.querySelectorAll("button")].find((element) => element.textContent.trim() === ${JSON.stringify(name)}).click()`,
+      on,
+    );
+  const says = (text) => () =>
+    ctx.eval(`document.body.textContent.includes(${JSON.stringify(text)})`, on);
+
+  /** The tag comes off the three again, after the window asks. */
+  await ctx.eval(
+    `document.querySelector('button[aria-label="Remove tag set from selected"]').click()`,
+    on,
+  );
+  await ctx.waitFor(says("This can't be undone from this window."), 10_000);
+  await ctx.wait(600);
+  await ctx.shot("15-remove-from-selection", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((element) => element.textContent.trim() === "Remove").click()`,
+    on,
+  );
+  await ctx.waitFor(says('Removed "set" from 3 Saves.'), 10_000);
+  await ctx.waitFor(
+    async () =>
+      (await serverSavesList(port)).every((save) => !save.tags.includes("set")),
+    10_000,
+  );
+
+  /** Command-A selects every listed Save. */
+  await ctx.eval(
+    `window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true }))`,
+    on,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('[aria-label="Selected Saves"] h2')?.textContent === document.querySelectorAll('ul[aria-label="Saves"] li').length + " Saves Selected"`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(600);
+  await ctx.shot("16-select-all", on);
+  await clickCard(0, false);
+  await clickCard(2, true);
+  await ctx.waitFor(says("3 Saves Selected"), 10_000);
+  /** The three go to Trash, show up in the Trash list, and one comes back from there. */
+  const live = (await serverSavesList(port)).length;
+  await pressNamed("Move to Trash");
+  await ctx.waitFor(says("Moved 3 Saves to Trash on the server."), 10_000);
+  await pressNamed("Trash");
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `document.querySelector('nav[aria-label="Library"] button[aria-pressed="true"]')?.textContent === "Trash" && document.querySelectorAll('ul[aria-label="Saves"] li').length >= 3`,
+        on,
+      ),
+    10_000,
+  );
+  await clickCard(0, false);
+  await ctx.waitFor(says("In Trash on the server."), 10_000);
+  await ctx.wait(600);
+  await ctx.shot("17-trash", on);
+  await pressNamed("Restore from Trash");
+  await ctx.waitFor(says("1 Save is back in the Library."), 10_000);
+  await ctx.waitFor(
+    async () => (await serverSavesList(port)).length === live - 2,
+    10_000,
+  );
+
+  /** A folder goes into another folder, then moves up among its new siblings. */
+  const named = async (name) =>
+    (await serverFolders(port)).find((folder) => folder.name === name);
+  const moodboard = await named("Moodboard");
+  await pick("Actions for Cover Ideas", "Move To");
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === "Moodboard")`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("16-move-folder-to", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === "Moodboard").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await named("Cover Ideas")).parentId === moodboard.id,
+    10_000,
+  );
+  const order = async () =>
+    (await serverFolders(port))
+      .filter((folder) => folder.parentId === null)
+      .map((folder) => folder.name);
+  const before = await order();
+  await pick("Actions for Archive", "Move Up");
+  await ctx.waitFor(async () => {
+    const now = await order();
+    return now.indexOf("Archive") === before.indexOf("Archive") - 1;
+  }, 10_000);
+  await ctx.wait(600);
+  await ctx.shot("17-folder-moved", on);
 };

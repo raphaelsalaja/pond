@@ -1,0 +1,62 @@
+.root {
+  display: flex;
+  flex: 0 0 320px;
+  flex-direction: column;
+  gap: var(--ds-space-lg);
+  padding: var(--ds-space-xl) var(--ds-space-2xl);
+  overflow-y: auto;
+  border-left: var(--ds-border-width) solid var(--ds-border-subtle);
+}
+
+.head {
+  display: flex;
+  gap: var(--ds-space-sm);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--ds-text-heading);
+  font-weight: var(--ds-weight-semibold);
+  line-height: var(--ds-leading-heading);
+  color: var(--ds-foreground-primary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-sm);
+  align-items: center;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-sm);
+}
+
+/* A long row of chips wraps onto the next line. */
+.chips {
+  flex-wrap: wrap;
+}
+
+.add {
+  display: flex;
+}
+
+.add > * {
+  flex: 1;
+}
+
+.label {
+  margin: 0;
+  font-size: var(--ds-text-mini);
+  font-weight: var(--ds-weight-medium);
+  line-height: var(--ds-leading-mini);
+  color: var(--ds-foreground-tertiary);
+}
+
+.trash {
+  align-self: flex-start;
+}

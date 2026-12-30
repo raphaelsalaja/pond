@@ -32,6 +32,8 @@ import {
   REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
+  RemoteBulkEdit,
+  RemoteBulkResult,
   RemoteEdit,
   RemoteOrganize,
   RemoteScope,
@@ -167,6 +169,17 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
         /** The window has no way to bring a folder's Saves back from Trash, so it never sends them there. */
         arguments: { id: change.id, trashContainedSaves: false },
       };
+    case "folder.move":
+      return {
+        operation: "folders.move",
+        arguments: {
+          id: change.id,
+          parentId: change.parentId,
+          ...(change.beforeId === undefined
+            ? null
+            : { beforeId: change.beforeId }),
+        },
+      };
     case "tag.rename":
       return {
         operation: "tags.rename",
@@ -179,6 +192,18 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
       };
     case "tag.delete":
       return { operation: "tags.delete", arguments: { name: change.name } };
+    case "tag.create":
+      return { operation: "tags.create", arguments: { name: change.name } };
+    case "tag.toGroup":
+      return {
+        operation: "tags.convertToGroup",
+        arguments: { name: change.name },
+      };
+    case "group.merge":
+      return {
+        operation: "tagGroups.merge",
+        arguments: { from: change.from, to: change.to },
+      };
     case "group.create":
       return {
         operation: "tagGroups.create",
@@ -285,8 +310,59 @@ function editRequest(libraryId: string, edit: RemoteEdit) {
         path: "/saves/note",
         body: { libraryId, id: edit.id, note: edit.note },
       };
+    case "title":
+      return {
+        path: "/saves/title",
+        body: { libraryId, id: edit.id, title: edit.title },
+      };
   }
 }
+/** How the Library query narrows to a folder, a tag or one of the Library's fixed lists. */
+function queryScope(
+  scope: Exclude<RemoteScope, { kind: "view" }>,
+): NonNullable<ApiLibraryQueryRequest["scope"]> {
+  if (scope.kind === "folder") return { folderIds: [scope.id] };
+  if (scope.kind === "tag") return { tag: scope.name };
+  switch (scope.place) {
+    case "inbox":
+      return { inbox: "review" };
+    case "uncategorized":
+      return { uncategorized: true };
+    case "untagged":
+      return { untagged: true };
+    case "trash":
+      return { deletedOnly: true };
+  }
+}
+
+/** The route and body for an edit to several Saves; the server checks the body against its own schema. */
+function bulkRequest(libraryId: string, edit: RemoteBulkEdit) {
+  const many = { libraryId, ids: edit.ids };
+  switch (edit.kind) {
+    case "tags":
+      return {
+        path: "/saves/tags",
+        body: { ...many, add: edit.add, remove: edit.remove },
+      };
+    case "folders":
+      return {
+        path: "/saves/folders",
+        body: { ...many, add: edit.add, remove: edit.remove },
+      };
+    case "trash":
+      return { path: "/saves/trash", body: many };
+    case "restore":
+      return { path: "/saves/restore", body: many };
+    case "rating":
+      return { path: "/saves/rating", body: { ...many, rating: edit.rating } };
+    case "favorite":
+      return {
+        path: "/saves/favorite",
+        body: { ...many, favorite: edit.favorite },
+      };
+  }
+}
+
 const SaveListMetaSchema = z.object({ hasMore: z.boolean() });
 
 function failureMessage(status: number, code: string | undefined): string {
@@ -489,10 +565,68 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     });
   }
 
-  /** Files, trashes, restores, rates, favorites or annotates one Save in the Library the window connected to. */
+  /** Files, trashes, restores, rates, favorites, annotates or renames one Save in the Library the window connected to. */
   async function edit(libraryId: string, change: RemoteEdit): Promise<void> {
     const { path, body } = editRequest(libraryId, change);
-    await json(path, ApiEditResultSchema, { method: "POST", body });
+    try {
+      await json(path, ApiEditResultSchema, { method: "POST", body });
+    } catch (error) {
+      /** A server from before it could rename a Save has no such route, and answers with no Pond error. */
+      if (
+        change.kind === "title" &&
+        error instanceof RemoteLibraryError &&
+        error.kind === "response" &&
+        error.code === undefined
+      ) {
+        throw new RemoteLibraryError(
+          "This server can't rename a Save. Update Pond on the server.",
+          "response",
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Makes one edit to several Saves in the Library the window connected to, and says how many
+   * changed.
+   *
+   * Trash and restore first read where each Save is, and act only on the ones the edit would
+   * move. So `ids` names the Saves this edit moved, not ones another client had already put in
+   * Trash, and a Save deleted for good is counted in `missing` instead of refusing the whole
+   * restore. A Save moved by someone else between the read and the edit can still slip in.
+   */
+  async function editMany(
+    libraryId: string,
+    change: RemoteBulkEdit,
+  ): Promise<RemoteBulkResult> {
+    let ids = change.ids;
+    let missing = 0;
+    if (change.kind === "trash" || change.kind === "restore") {
+      const { data: found } = await json("/saves/get", SaveListSchema, {
+        method: "POST",
+        body: {
+          libraryId,
+          ids: change.ids,
+          includeDeleted: true,
+          limit: change.ids.length,
+        },
+      });
+      const inTrash = new Map(
+        found.map((save) => [save.id, save.deletedAt !== null]),
+      );
+      missing = change.ids.filter((id) => !inTrash.has(id)).length;
+      ids = change.ids.filter(
+        (id) => inTrash.get(id) === (change.kind === "restore"),
+      );
+      if (ids.length === 0) return { changed: 0, ids: [], missing };
+    }
+    const { path, body } = bulkRequest(libraryId, { ...change, ids });
+    const { data } = await json(path, ApiEditResultSchema, {
+      method: "POST",
+      body,
+    });
+    return { changed: data.changed, ids, missing };
   }
 
   async function folders(): Promise<Array<RemoteFolder>> {
@@ -601,7 +735,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     libraryId: string,
     scope: RemoteScope,
   ): Promise<RemoteSavesPage> {
-    if (scope.kind !== "view") {
+    if (scope.kind === "folder" || scope.kind === "tag") {
       /** The list route counts what the sidebar counts: Saves of any status, still fetching or failed included. */
       const { data: listed, meta } = await json("/saves/get", SaveListSchema, {
         method: "POST",
@@ -634,12 +768,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     const narrowed: Partial<ApiLibraryQueryRequest> =
       scope.kind === "view"
         ? await viewRequest(scope.id)
-        : {
-            scope:
-              scope.kind === "folder"
-                ? { folderIds: [scope.id] }
-                : { tag: scope.name },
-          };
+        : { scope: queryScope(scope) };
     const { data } = await queried(scope, {
       ...narrowed,
       libraryId,
@@ -683,17 +812,33 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   /**
    * Refuses a change the server would quietly turn into another one. The server merges on a rename
    * to a name in use, renames on a merge into a tag that doesn't exist, and answers a second
-   * group of the same name as if it made one.
+   * group or tag of the same name as if it made one.
    */
   async function refuseSurprise(
     libraryId: string,
     change: RemoteOrganize,
   ): Promise<void> {
-    if (change.kind === "group.create") {
-      const wanted = change.name.toLowerCase();
+    if (change.kind === "group.create" || change.kind === "tag.toGroup") {
+      /** The server would also turn a name no tag has into an empty group. */
+      if (change.kind === "tag.toGroup") {
+        const wanted = tagKey(change.name);
+        if (!(await tags()).some((tag) => tagKey(tag.name) === wanted)) {
+          throw refuse("No tag has that name. Choose one from the list.");
+        }
+      }
+      const wanted = change.name.trim().toLowerCase();
       const groups = await tagGroups(libraryId);
       if (groups.some((group) => group.name.trim().toLowerCase() === wanted)) {
         throw refuse("A tag group with that name already exists.");
+      }
+      return;
+    }
+    if (change.kind === "tag.create") {
+      /** The server answers a tag it already has as if it made one. */
+      const wanted = labelKey(change.name);
+      if (!wanted) throw refuse(REMOTE_TAG_NAME_ERROR);
+      if ((await tags()).some((tag) => tagKey(tag.name) === wanted)) {
+        throw refuse("A tag with that name already exists.");
       }
       return;
     }
@@ -754,6 +899,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   return {
     createFolder,
     organize,
+    editMany,
     tags,
     tagGroups,
     browse,

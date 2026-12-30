@@ -1,3 +1,4 @@
+import { API_SAVE_TITLE_MAX } from "@pond/schema/api";
 import type { ApiFolder, ApiSave, ApiSaveText, ApiTag } from "@pond/schema/api";
 import { z } from "zod";
 import type { OkResult } from "./query-contracts-shared";
@@ -56,6 +57,9 @@ const RemoteIdSchema = z.string().min(1);
 const RemoteFolderListSchema = z.array(RemoteIdSchema).max(100).default([]);
 
 /** One organizing edit to one Save. Each kind maps to a route the server already validates. */
+/** The most characters a Save's name holds; the server refuses a longer one. */
+export const REMOTE_SAVE_TITLE_MAX = API_SAVE_TITLE_MAX;
+
 export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("folders"),
@@ -80,13 +84,67 @@ export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
     id: RemoteIdSchema,
     note: z.string().max(8192).nullable(),
   }),
+  /** Gives the Save a name. The server keeps it over names it fetches later. */
+  z.object({
+    kind: z.literal("title"),
+    id: RemoteIdSchema,
+    title: z.string().trim().min(1).max(REMOTE_SAVE_TITLE_MAX),
+  }),
 ]);
 export type RemoteEditInput = z.input<typeof RemoteEditInputSchema>;
 export type RemoteEdit = z.infer<typeof RemoteEditInputSchema>;
 
+/** The most Saves one edit changes: every Save a folder, tag or Smart Folder shows. */
+export const REMOTE_BULK_MAX = 500;
+const RemoteIdListSchema = z.array(RemoteIdSchema).min(1).max(REMOTE_BULK_MAX);
+
+/** One organizing edit to several Saves at once. Each kind maps to a route the server already validates. */
+export const RemoteBulkEditInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("tags"),
+    ids: RemoteIdListSchema,
+    add: RemoteTagListSchema,
+    remove: RemoteTagListSchema,
+  }),
+  z.object({
+    kind: z.literal("folders"),
+    ids: RemoteIdListSchema,
+    add: RemoteFolderListSchema,
+    remove: RemoteFolderListSchema,
+  }),
+  z.object({ kind: z.literal("trash"), ids: RemoteIdListSchema }),
+  z.object({ kind: z.literal("restore"), ids: RemoteIdListSchema }),
+  z.object({
+    kind: z.literal("rating"),
+    ids: RemoteIdListSchema,
+    rating: z.number().int().min(0).max(5),
+  }),
+  z.object({
+    kind: z.literal("favorite"),
+    ids: RemoteIdListSchema,
+    favorite: z.boolean(),
+  }),
+]);
+export type RemoteBulkEditInput = z.input<typeof RemoteBulkEditInputSchema>;
+export type RemoteBulkEdit = z.infer<typeof RemoteBulkEditInputSchema>;
+
+/** What an edit to several Saves did. */
+export interface RemoteBulkResult {
+  /** How many Saves the server changed. */
+  changed: number;
+  /** The Saves the edit was sent for. For Trash and restore, only the ones it moved. */
+  ids: Array<string>;
+  /** How many of the Saves asked for no longer exist on the server. Counted for Trash and restore only. */
+  missing: number;
+}
+
+/** Shown when an edit to several Saves is outside what `RemoteBulkEditInputSchema` accepts. */
+export const REMOTE_BULK_LIMITS_ERROR =
+  "Pond can't send that change. Select up to 500 Saves.";
+
 /** Shown when an edit is outside what `RemoteEditInputSchema` accepts. */
 export const REMOTE_EDIT_LIMITS_ERROR =
-  "Pond can't send that change. A note holds up to 8,192 characters.";
+  "Pond can't send that change. A note holds up to 8,192 characters and a name up to 200.";
 
 export type RemoteFolder = ApiFolder;
 export type RemoteTag = ApiTag;
@@ -114,11 +172,21 @@ const FolderName = z.string().trim().min(1).max(REMOTE_FOLDER_NAME_MAX);
 const EntryId = z.string().min(1).max(200);
 const TagName = z.string().trim().min(1).max(200);
 
-/** What the list of Saves is narrowed to: a folder, a tag or a Smart Folder. */
+/** The Library's fixed lists: what needs review, what is in no folder, what has no tag, and Trash. */
+export const REMOTE_PLACES = [
+  "inbox",
+  "uncategorized",
+  "untagged",
+  "trash",
+] as const;
+export type RemotePlace = (typeof REMOTE_PLACES)[number];
+
+/** What the list of Saves is narrowed to: a folder, a tag, a Smart Folder or one of the Library's fixed lists. */
 export const RemoteScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("folder"), id: EntryId }),
   z.object({ kind: z.literal("tag"), name: TagName }),
   z.object({ kind: z.literal("view"), id: EntryId }),
+  z.object({ kind: z.literal("place"), place: z.enum(REMOTE_PLACES) }),
 ]);
 export type RemoteScope = z.infer<typeof RemoteScopeSchema>;
 
@@ -133,6 +201,16 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("folder.rename"), id: EntryId, name: FolderName }),
   /** Removes the folder and its subfolders. Their Saves stay in the Library, out of Trash. */
   z.object({ kind: z.literal("folder.delete"), id: EntryId }),
+  /**
+   * Puts the folder in another folder, or at the top level when `parentId` is null, before the
+   * sibling `beforeId` or last when that is left out. Its subfolders and Saves go with it.
+   */
+  z.object({
+    kind: z.literal("folder.move"),
+    id: EntryId,
+    parentId: EntryId.nullable(),
+    beforeId: EntryId.optional(),
+  }),
   z.object({ kind: z.literal("tag.rename"), from: TagName, to: TagName }),
   z.object({
     kind: z.literal("tag.merge"),
@@ -141,10 +219,16 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   }),
   /** Takes the tag off every Save. */
   z.object({ kind: z.literal("tag.delete"), name: TagName }),
+  /** Makes a tag that no Save has yet. */
+  z.object({ kind: z.literal("tag.create"), name: TagName }),
+  /** Makes a tag group with the tag's name and takes the tag off every Save. */
+  z.object({ kind: z.literal("tag.toGroup"), name: TagName }),
   z.object({ kind: z.literal("group.create"), name: TagName }),
   z.object({ kind: z.literal("group.rename"), from: TagName, to: TagName }),
   /** Removes the group and keeps its tags. */
   z.object({ kind: z.literal("group.delete"), name: TagName }),
+  /** Puts one group's tags in another and removes the first group. The tags stay. */
+  z.object({ kind: z.literal("group.merge"), from: TagName, to: TagName }),
   z.object({ kind: z.literal("group.add"), tag: TagName, group: TagName }),
   z.object({ kind: z.literal("group.remove"), tag: TagName, group: TagName }),
   /** A Smart Folder that holds every Save in a folder or with a tag. */
@@ -235,6 +319,8 @@ export interface RemoteLibraryApi {
    * `save` is null when the server applied the edit but the Save couldn't be read back.
    */
   edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave | null }>>;
+  /** Makes one edit to several Saves. `changed` is how many the server changed. */
+  editMany(input: RemoteBulkEditInput): Promise<OkResult<RemoteBulkResult>>;
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   /** Creates a folder at the top level of the server's Library. */
   createFolder(name: string): Promise<OkResult<{ folder: RemoteFolder }>>;
@@ -261,6 +347,7 @@ export const REMOTE_LIBRARY_IPC = {
   save: "pond:remote-library-save",
   editTags: "pond:remote-library-edit-tags",
   edit: "pond:remote-library-edit",
+  editMany: "pond:remote-library-edit-many",
   folders: "pond:remote-library-folders",
   createFolder: "pond:remote-library-create-folder",
   organize: "pond:remote-library-organize",

@@ -60,12 +60,15 @@ function fakeServer() {
   const enqueued: Array<string> = [];
   const tagEdits: Array<object> = [];
   const edits: Array<object> = [];
+  const alreadyMoved: Array<string> = [];
   const server = {
     online: true,
     enqueued,
     tagEdits,
     edits,
     libraryId: "lib-1",
+    /** Saves another client already moved, which an edit to several Saves leaves alone. */
+    alreadyMoved,
     /** How many times the tag groups were read, which takes two requests each. */
     groupReads: 0,
     /** Set to make reading a Save back time out, as a slow network would. */
@@ -153,6 +156,25 @@ function fakeServer() {
           );
         }
         edits.push(change);
+      },
+      async editMany(libraryId, change) {
+        await reach();
+        if (libraryId !== server.libraryId) {
+          throw new RemoteLibraryError(
+            "The server now serves a different Library.",
+            "response",
+            "library_mismatch",
+          );
+        }
+        /** As the real client does, it names the Saves it moved, which can be fewer than asked for. */
+        const ids = change.ids.filter(
+          (id) => !server.alreadyMoved.includes(id),
+        );
+        return {
+          changed: ids.length,
+          ids,
+          missing: 0,
+        };
       },
       async views() {
         await reach();
@@ -394,10 +416,29 @@ describe("remote Library session tag edits", () => {
       hasMore: false,
     });
 
+    expect(
+      await remote.editMany({ kind: "trash", ids: ["save-1", "save-2"] }),
+    ).toEqual({
+      ok: true,
+      changed: 2,
+      ids: ["save-1", "save-2"],
+      missing: 0,
+    });
+
+    /** A Save someone else already moved isn't reported as moved by this edit. */
+    server.alreadyMoved = ["save-2"];
+    expect(
+      await remote.editMany({ kind: "trash", ids: ["save-1", "save-2"] }),
+    ).toEqual({ ok: true, changed: 1, ids: ["save-1"], missing: 0 });
+    server.alreadyMoved = [];
+
     server.libraryId = "lib-2";
     expect(await remote.browse({ kind: "view", id: "view-1" })).toMatchObject({
       ok: false,
     });
+    expect(
+      await remote.editMany({ kind: "trash", ids: ["save-1", "save-2"] }),
+    ).toMatchObject({ ok: false });
     expect(
       await remote.organize({
         kind: "folder.delete",
@@ -445,6 +486,9 @@ describe("remote Library session edits", () => {
     expect(await remote.createFolder("Quay")).toEqual(refused);
     expect(await remote.tags()).toEqual(refused);
     expect(await remote.views()).toEqual(refused);
+    expect(await remote.editMany({ kind: "trash", ids: ["save-1"] })).toEqual(
+      refused,
+    );
     expect(await remote.browse({ kind: "tag", name: "coast" })).toEqual(
       refused,
     );
