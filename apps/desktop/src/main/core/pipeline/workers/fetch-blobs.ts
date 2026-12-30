@@ -129,13 +129,16 @@ async function fetchMissingMedia(
     : null;
 
   const missingSet = new Set(missing);
-  const results = await fetchMediaBatch(
-    media.filter((entry) => missingSet.has(entry.url)),
-    {
-      imageMaxBytes,
-      challengeFetcher: harvestSessionFetcher(save),
-      ...ctx,
-    },
+  const results = retryWebPageMisses(
+    await fetchMediaBatch(
+      media.filter((entry) => missingSet.has(entry.url)),
+      {
+        imageMaxBytes,
+        challengeFetcher: harvestSessionFetcher(save),
+        ...ctx,
+      },
+    ),
+    ctx.attempt,
   );
   /* A video link can expire before the post's images do, and yt-dlp would then open the post with nothing pacing it. */
   if (seedLinksExpired(results, save.rawJson)) await rereadExpiredSeed(save);
@@ -425,6 +428,23 @@ async function prepareImage(
   return write;
 }
 
+const WEB_PAGE_ATTEMPTS = 3;
+
+/**
+ * A media link that answers with a web page is a wrong link, or a block or sign-in page that no header marks.
+ * The two look alike, so it gets a few tries instead of failing at once or using every attempt.
+ * A run with no attempt number has no retry after it.
+ */
+export function retryWebPageMisses(
+  results: MediaBatchResults,
+  attempt = WEB_PAGE_ATTEMPTS,
+): MediaBatchResults {
+  if (attempt >= WEB_PAGE_ATTEMPTS) return results;
+  return results.map((result) =>
+    result.miss === "not_media" ? { ...result, miss: "transient" } : result,
+  );
+}
+
 /** A retry re-fetches every missing url, so only a settled task can call a miss final. */
 export function exhaustedMediaUrls(results: MediaBatchResults): Array<string> {
   return results
@@ -546,6 +566,14 @@ export function requireFetchedMedia(
   if (tooLarge > 0) {
     throw new TerminalError(
       `fetch-blobs: ${tooLarge}/${requestedCount} media over the download size limit`,
+    );
+  }
+  const webPages = results.filter(
+    (result) => result.miss === "not_media",
+  ).length;
+  if (webPages > 0) {
+    throw new TerminalError(
+      `fetch-blobs: ${webPages}/${requestedCount} media links returned a web page instead of a file`,
     );
   }
   throw new TerminalError(

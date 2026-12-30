@@ -33,8 +33,18 @@ interface FetchMediaOptions extends TransferOptions {
   challengeFetcher?: MediaFetcher;
 }
 
-/** `too_large` is permanent too; it is kept apart so the failure can say why. */
-type BlobMiss = "transient" | "permanent" | "challenged" | "too_large";
+/**
+ * `too_large` is permanent too; it is kept apart so the failure can say why.
+ * `not_media` is a web page where a media file should be: a wrong link, or a block that names itself in no header.
+ */
+type BlobMiss =
+  | "transient"
+  | "permanent"
+  | "challenged"
+  | "too_large"
+  | "not_media";
+
+const WEB_PAGE_MIMES = new Set(["text/html", "application/xhtml+xml"]);
 
 function classifyHttpStatus(status: number): BlobMiss {
   if (status === 408 || status === 425 || status === 429) return "transient";
@@ -168,6 +178,13 @@ async function fetchMediaToStagedFile(
   if (!downloaded) return { miss: classifyMiss(res) };
   const responseMime =
     res.headers.get("content-type")?.split(";")[0]?.trim() ?? null;
+  if (
+    !media.directFile &&
+    WEB_PAGE_MIMES.has(responseMime?.toLowerCase() ?? "")
+  ) {
+    log.warn("[pond blob] web page instead of media", mediaUrl);
+    return { miss: "not_media" };
+  }
   const capturedMime = media.mimeType?.split(";")[0]?.trim() || null;
   const mime = responseMime ?? capturedMime;
 

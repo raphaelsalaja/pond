@@ -75,11 +75,12 @@ const PRODUCT_TYPES = new Set([
   "PublicationIssue",
 ]);
 
+/** schema.org's `contentUrl` is the media file; `url` can be the page that shows it. */
 const JsonLdImageRef = z.union([
   z.string(),
   z
     .object({ url: z.string().optional(), contentUrl: z.string().optional() })
-    .transform((image) => image.url ?? image.contentUrl),
+    .transform((image) => [image.contentUrl, image.url]),
 ]);
 const JsonLdProduct = z.object({
   "@type": z.union([z.string(), z.array(z.string())]),
@@ -93,9 +94,9 @@ const jsonLdProductImage: metascraper.Rules = {
   image: ({ htmlDom: $, url }) => {
     for (const script of $(JSON_LD_SELECTOR).toArray()) {
       for (const product of productsFromJsonLd($(script).text())) {
-        for (const src of [product.image].flat()) {
+        for (const src of [product.image].flat().flat()) {
           const resolved = resolveHttpUrl(src, url);
-          if (resolved) return resolved;
+          if (resolved && !isSamePage(resolved, url)) return resolved;
         }
       }
     }
@@ -108,6 +109,17 @@ const jsonLdProductImage: metascraper.Rules = {
       ? PRODUCT_FLAG
       : undefined,
 };
+
+function withoutHash(href: string): string {
+  const parsed = new URL(href);
+  parsed.hash = "";
+  return parsed.href;
+}
+
+/** Some shops set an ImageObject's `url` to the product page, which is no image. */
+function isSamePage(candidate: string, pageUrl: string): boolean {
+  return withoutHash(candidate) === withoutHash(pageUrl);
+}
 
 const OG_PRODUCT_TYPES = new Set(["product", "product.item", "product.group"]);
 /** Top-level microdata items; an item with itemprop is a property of another item, like an Offer. */

@@ -202,6 +202,49 @@ it("finds a book cover inside a JSON-LD @graph with an ImageObject", async () =>
   ]);
 });
 
+it("uses an ImageObject's contentUrl when its url is the product page", async () => {
+  const capture = await extractFrom(
+    "https://example.com/products/widget",
+    `<html><head><meta property="og:image" content="https://cdn.example.com/og.jpg"><script type="application/ld+json">${JSON.stringify(
+      {
+        "@context": "http://schema.org/",
+        "@type": "Product",
+        name: "Widget",
+        image: [
+          {
+            "@type": "ImageObject",
+            url: "https://example.com/products/widget",
+            contentUrl: "https://cdn.example.com/widget.jpg",
+          },
+        ],
+      },
+    )}</script></head></html>`,
+  );
+
+  expect(capture.media).toEqual([
+    { url: "https://cdn.example.com/widget.jpg", type: "image" },
+  ]);
+});
+
+it("keeps the og:image when a JSON-LD product image is the page itself", async () => {
+  const capture = await extractFrom(
+    "https://example.com/products/widget",
+    shopPage(
+      JSON.stringify({
+        "@type": "Product",
+        image: {
+          "@type": "ImageObject",
+          url: "https://example.com/products/widget#photo",
+        },
+      }),
+    ),
+  );
+
+  expect(capture.media).toEqual([
+    { url: "https://example.com/banner.jpg", type: "image" },
+  ]);
+});
+
 it("skips unusable JSON-LD product images and keeps looking", async () => {
   const capture = await extractFrom(
     "https://example.com/records/selected-ambient-works",
@@ -341,7 +384,7 @@ it("turns a public profile page into an identity capture instead of a generic we
       <meta property="og:type" content="profile">
       <meta property="og:title" content="NASA (@nasa) • Instagram photos and videos">
       <meta property="og:description" content="81M Followers, 72 Following, 4,599 Posts - See Instagram photos and videos from NASA (@nasa)">
-      <meta property="og:image" content="https://cdn.example/nasa.jpg">
+      <meta property="og:image" content="https://cdn.example.com/nasa.jpg">
       <meta property="og:site_name" content="Instagram">
     </head></html>`,
   );
@@ -353,7 +396,7 @@ it("turns a public profile page into an identity capture instead of a generic we
     author: {
       name: "NASA",
       handle: "nasa",
-      avatarUrl: "https://cdn.example/nasa.jpg",
+      avatarUrl: "https://cdn.example.com/nasa.jpg",
       profileUrl: "https://www.instagram.com/nasa/",
     },
     extras: {

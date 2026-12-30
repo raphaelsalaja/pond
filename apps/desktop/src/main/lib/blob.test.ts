@@ -94,6 +94,31 @@ it("keeps a direct file's captured filename", async () => {
   expect(entry?.file?.mimeType).toBe("application/pdf");
 });
 
+const webPage = () =>
+  new Response("<!doctype html><html></html>", {
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+
+describe("a web page where media should be", () => {
+  it("reports a media link that answers with a web page", async () => {
+    const [entry] = await fetchMediaBatch(
+      [{ url: "https://shop.example/products/widget" }],
+      { stagingDir, fetcher: async () => webPage() },
+    );
+
+    expect(entry).toMatchObject({ file: null, miss: "not_media" });
+  });
+
+  it("keeps a web page the user saved as a file", async () => {
+    const [entry] = await fetchMediaBatch(
+      [{ url: "https://files.example/notes.html", directFile: true }],
+      { stagingDir, fetcher: async () => webPage() },
+    );
+
+    expect(entry?.file?.filename).toBe("notes.html");
+  });
+});
+
 describe("bot challenges", () => {
   const url = "https://site.example/_next/image?url=%2Fa.png&w=3840";
 

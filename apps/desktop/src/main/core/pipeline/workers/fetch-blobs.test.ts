@@ -14,6 +14,7 @@ import {
   lostCaptureMedia,
   missingMediaUrls,
   requireFetchedMedia,
+  retryWebPageMisses,
   settleMediaFetches,
   unfetchedMediaUrls,
 } from "./fetch-blobs";
@@ -131,6 +132,36 @@ it("fails with a bot protection error when a challenge blocks every download", (
   ).toThrow(
     new TerminalError("fetch-blobs: 1/1 media blocked by bot protection"),
   );
+});
+
+describe("a cover link that answers with a web page", () => {
+  const pageUrl = "https://shop.example/products/widget";
+  const missed = [{ url: pageUrl, file: null, miss: "not_media" as const }];
+
+  it("retries on the first attempts, in case the page is a temporary block", () => {
+    for (const attempt of [1, 2]) {
+      expect(() =>
+        requireFetchedMedia(retryWebPageMisses(missed, attempt), 1),
+      ).toThrow(TransientError);
+    }
+  });
+
+  it("fails on the third attempt and names the cause", () => {
+    const settled = retryWebPageMisses(missed, 3);
+
+    expect(() => requireFetchedMedia(settled, 1)).toThrow(
+      new TerminalError(
+        "fetch-blobs: 1/1 media links returned a web page instead of a file",
+      ),
+    );
+    expect(exhaustedMediaUrls(settled)).toEqual([pageUrl]);
+  });
+
+  it("fails at once in a run that has no retry", () => {
+    expect(() => requireFetchedMedia(retryWebPageMisses(missed), 1)).toThrow(
+      TerminalError,
+    );
+  });
 });
 
 const tweetWithVideo = storedAsRawJson({
