@@ -29,6 +29,33 @@ const searchText = messages("search");
 
 /** How often the window rereads the list while it is on screen. */
 const REFRESH_MS = 15_000;
+/** A Smart Folder's list is reread on every fourth refresh, once a minute, and when the window comes forward. */
+const SLOW_REFRESH_EVERY = 4;
+
+/** Said when what the list was narrowed to was removed on the server by someone else. */
+const LOST_SCOPE: Record<RemoteScope["kind"], string> = {
+  folder: "That folder is no longer on the server. Showing all Saves.",
+  tag: "That tag is no longer on the server. Showing all Saves.",
+  view: "That Smart Folder is no longer on the server. Showing all Saves.",
+};
+
+/** Whether a folder is `ancestor` or sits anywhere under it. */
+function isUnder(
+  folders: ReadonlyArray<RemoteFolder>,
+  id: string,
+  ancestor: string,
+) {
+  const seen = new Set<string>();
+  for (
+    let at: string | null = id;
+    at && !seen.has(at);
+    at = folders.find((folder) => folder.id === at)?.parentId ?? null
+  ) {
+    if (at === ancestor) return true;
+    seen.add(at);
+  }
+  return false;
+}
 
 interface RemoteLibraryProps {
   api: RemoteLibraryApi;
@@ -361,7 +388,9 @@ export function RemoteLibrary({
     folderReads.current += 1;
     const mine = folderReads.current;
     const result = await api.folders();
-    if (result.ok && mine === folderReads.current) setFolders(result.folders);
+    if (!result.ok || mine !== folderReads.current) return null;
+    setFolders(result.folders);
+    return result.folders;
   }, [api]);
   useEffect(() => {
     let active = true;
@@ -384,9 +413,10 @@ export function RemoteLibrary({
     tagReads.current += 1;
     const mine = tagReads.current;
     const result = await api.tags();
-    if (!result.ok || mine !== tagReads.current) return;
+    if (!result.ok || mine !== tagReads.current) return null;
     setTags(result.tags);
     setGroups(result.groups);
+    return result.tags;
   }, [api]);
   useEffect(() => {
     let active = true;
@@ -408,7 +438,9 @@ export function RemoteLibrary({
     viewReads.current += 1;
     const mine = viewReads.current;
     const result = await api.views();
-    if (result.ok && mine === viewReads.current) setViews(result.views);
+    if (!result.ok || mine !== viewReads.current) return null;
+    setViews(result.views);
+    return result.views;
   }, [api]);
   useEffect(() => {
     let active = true;
@@ -466,53 +498,16 @@ export function RemoteLibrary({
   useEffect(() => {
     shown.current = listing;
   }, [listing]);
-
-  /** Rereads what is on screen when the window comes forward and every few seconds, to show edits made elsewhere. */
+  /** The folders as last read, to tell which ones sat under a folder that was just removed. */
+  const known = useRef<ReadonlyArray<RemoteFolder>>([]);
   useEffect(() => {
-    let active = true;
-    let busy = false;
-    const refresh = async () => {
-      const current = shown.current;
-      if (busy || !current || current.saves.length > REMOTE_LIBRARY_MAX_PAGE) {
-        return;
-      }
-      busy = true;
-      const before = changes.current;
-      const result = await fetchPage(
-        current,
-        0,
-        Math.max(current.saves.length, REMOTE_LIBRARY_PAGE_SIZE),
-      );
-      busy = false;
-      if (!active || !result.ok || before !== changes.current) return;
-      if (JSON.stringify(result.saves) === JSON.stringify(current.saves)) {
-        return;
-      }
-      setListing({
-        saves: result.saves,
-        hasMore: result.hasMore,
-        query: current.query,
-        scope: current.scope,
-      });
-    };
-    const run = () => {
-      /** A hidden window asks the server for nothing. */
-      if (document.visibilityState !== "visible") return;
-      void refresh();
-      void loadFolders();
-      void loadTags();
-      void loadViews();
-    };
-    const timer = window.setInterval(run, REFRESH_MS);
-    window.addEventListener("focus", run);
-    document.addEventListener("visibilitychange", run);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", run);
-      document.removeEventListener("visibilitychange", run);
-    };
-  }, [fetchPage, loadFolders, loadTags, loadViews]);
+    known.current = folders;
+  }, [folders]);
+
+  /** Counts list requests, so an answer to an older one never replaces a newer list. */
+  const requests = useRef(0);
+  /** The list that couldn't be loaded, which Try Again asks for again. */
+  const [failed, setFailed] = useState<View | null>(null);
 
   const apply = useCallback(
     (
@@ -522,6 +517,7 @@ export function RemoteLibrary({
     ) => {
       setLoading(false);
       setError(result.ok ? null : result.error);
+      setFailed(result.ok ? null : view);
       if (!result.ok) return;
       changes.current += 1;
       setListing({
@@ -534,14 +530,102 @@ export function RemoteLibrary({
     [],
   );
 
-  const load = async (view: View, append: Listing | null) => {
-    setLoading(true);
-    apply(await fetchPage(view, append?.saves.length ?? 0), view, append);
-  };
+  const load = useCallback(
+    async (view: View, append: Listing | null) => {
+      requests.current += 1;
+      const mine = requests.current;
+      setLoading(true);
+      const result = await fetchPage(view, append?.saves.length ?? 0);
+      /** A folder clicked after this one was asked for wins, however late this answer is. */
+      if (mine === requests.current) apply(result, view, append);
+    },
+    [apply, fetchPage],
+  );
+
+  /** Rereads what is on screen when the window comes forward and every few seconds, to show edits made elsewhere. */
+  useEffect(() => {
+    let active = true;
+    let busy = false;
+    let ticks = 0;
+    const refresh = async (everything: boolean) => {
+      const current = shown.current;
+      if (busy || !current || current.saves.length > REMOTE_LIBRARY_MAX_PAGE) {
+        return;
+      }
+      /** A Smart Folder costs the server a query over up to 500 Saves each time, so it is read less often. */
+      if (current.scope?.kind === "view" && !everything) return;
+      busy = true;
+      const before = changes.current;
+      const asked = requests.current;
+      const result = await fetchPage(
+        current,
+        0,
+        Math.max(current.saves.length, REMOTE_LIBRARY_PAGE_SIZE),
+      );
+      busy = false;
+      if (
+        !active ||
+        !result.ok ||
+        before !== changes.current ||
+        asked !== requests.current
+      ) {
+        return;
+      }
+      if (JSON.stringify(result.saves) === JSON.stringify(current.saves)) {
+        return;
+      }
+      setListing({
+        saves: result.saves,
+        hasMore: result.hasMore,
+        query: current.query,
+        scope: current.scope,
+      });
+    };
+    /** A folder, tag or Smart Folder removed elsewhere can't be listed any more, so the list goes back to every Save and says why. */
+    const leaveLostScope = async () => {
+      const [folderList, tagList, viewList] = await Promise.all([
+        loadFolders(),
+        loadTags(),
+        loadViews(),
+      ]);
+      const scope = shown.current?.scope;
+      if (!active || !scope) return;
+      const lost =
+        scope.kind === "folder"
+          ? folderList && !folderList.some((entry) => entry.id === scope.id)
+          : scope.kind === "tag"
+            ? tagList && !tagList.some((entry) => entry.name === scope.name)
+            : viewList && !viewList.some((entry) => entry.id === scope.id);
+      if (!lost) return;
+      setSelectedId(null);
+      setSaveStatus(LOST_SCOPE[scope.kind]);
+      void load(NEWEST, null);
+    };
+    const run = (everything: boolean) => {
+      /** A hidden window asks the server for nothing. */
+      if (document.visibilityState !== "visible") return;
+      void refresh(everything);
+      void leaveLostScope();
+    };
+    const timer = window.setInterval(() => {
+      ticks += 1;
+      run(ticks % SLOW_REFRESH_EVERY === 0);
+    }, REFRESH_MS);
+    const comeForward = () => run(true);
+    window.addEventListener("focus", comeForward);
+    document.addEventListener("visibilitychange", comeForward);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", comeForward);
+      document.removeEventListener("visibilitychange", comeForward);
+    };
+  }, [fetchPage, load, loadFolders, loadTags, loadViews]);
 
   /** Narrows the list to a folder, a tag or a Smart Folder, or back to every Save. */
   const open = (scope: RemoteScope | null) => {
     setSelectedId(null);
+    setSaveStatus(null);
     setSearch("");
     void load({ query: null, scope }, null);
   };
@@ -550,10 +634,18 @@ export function RemoteLibrary({
   const reloadAfterChange = useCallback(
     async (gone?: RemoteScope) => {
       organized.current += 1;
+      requests.current += 1;
+      const mine = requests.current;
       const current = shown.current;
-      /** What was removed or renamed away can't be listed any more, so the list goes back to every Save. */
-      const shownNow =
-        gone && sameScope(current?.scope ?? null, gone) ? null : current;
+      const scope = current?.scope ?? null;
+      /** What was removed or renamed away can't be listed any more, and neither can a folder under a removed one. */
+      const left =
+        gone &&
+        (sameScope(scope, gone) ||
+          (gone.kind === "folder" &&
+            scope?.kind === "folder" &&
+            isUnder(known.current, scope.id, gone.id)));
+      const shownNow = left ? null : current;
       const view: View =
         shownNow && (shownNow.query || shownNow.scope)
           ? { query: shownNow.query, scope: shownNow.scope }
@@ -571,7 +663,9 @@ export function RemoteLibrary({
               ),
             )
           : fetchPage(view, 0)
-        ).then((result) => apply(result, view, null)),
+        ).then((result) => {
+          if (mine === requests.current) apply(result, view, null);
+        }),
       ]);
     },
     [api, apply, fetchPage, loadFolders, loadTags, loadViews],
@@ -579,8 +673,9 @@ export function RemoteLibrary({
 
   useEffect(() => {
     let active = true;
+    const asked = requests.current;
     void api.list(0).then((result) => {
-      if (active) apply(result, NEWEST, null);
+      if (active && asked === requests.current) apply(result, NEWEST, null);
     });
     return () => {
       active = false;
@@ -785,7 +880,9 @@ export function RemoteLibrary({
               <Empty.Title>Can&apos;t Load Saves</Empty.Title>
               <Empty.Description>{error}</Empty.Description>
               <Empty.Action>
-                <Button onClick={() => void load(listing ?? NEWEST, null)}>
+                <Button
+                  onClick={() => void load(failed ?? listing ?? NEWEST, null)}
+                >
                   Try Again
                 </Button>
               </Empty.Action>

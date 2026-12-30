@@ -73,6 +73,8 @@ function fakeApi() {
   const heldList = { until: Promise.resolve() };
   /** Holds the next read of the folders only; later reads answer at once. */
   const heldFolders = { until: Promise.resolve() };
+  /** Holds the next read of a folder, tag or Smart Folder, or makes it fail. */
+  const browsing = { until: Promise.resolve(), fails: false };
   /** Holds the next tag edit's answer after the server applied it. */
   const heldTags = { until: Promise.resolve() };
   const reads = { list: 0, folders: 0, tags: 0 };
@@ -130,16 +132,26 @@ function fakeApi() {
         scope.kind === "view"
           ? viewList.find((view) => view.id === scope.id)?.from
           : scope;
-      if (!from) return { ok: false, error: "That Smart Folder is gone." };
-      return {
-        ok: true,
-        saves: stored.filter((save) =>
-          from.kind === "folder"
-            ? save.folderIds.includes(from.id)
-            : save.tags.includes(from.name),
-        ),
-        hasMore: false,
-      };
+      /** The server answers with what it held when asked, however late the answer arrives. */
+      const saves = from
+        ? stored.flatMap((save) =>
+            (
+              from.kind === "folder"
+                ? save.folderIds.includes(from.id)
+                : save.tags.includes(from.name)
+            )
+              ? [{ ...save }]
+              : [],
+          )
+        : null;
+      const refused = browsing.fails;
+      browsing.fails = false;
+      const wait = browsing.until;
+      browsing.until = Promise.resolve();
+      await wait;
+      if (refused) return { ok: false, error: "The server didn't answer." };
+      if (!saves) return { ok: false, error: "That Smart Folder is gone." };
+      return { ok: true, saves, hasMore: false };
     },
     views: async () => ({
       ok: true,
@@ -408,6 +420,14 @@ function fakeApi() {
     heldFolders.until = gate.promise;
     return gate.resolve;
   };
+  const holdBrowse = () => {
+    const gate = Promise.withResolvers<void>();
+    browsing.until = gate.promise;
+    return gate.resolve;
+  };
+  const failBrowse = () => {
+    browsing.fails = true;
+  };
   const holdTags = () => {
     const gate = Promise.withResolvers<void>();
     heldTags.until = gate.promise;
@@ -419,6 +439,8 @@ function fakeApi() {
     hold,
     holdList,
     holdFolders,
+    holdBrowse,
+    failBrowse,
     holdTags,
     reads,
     stored,
@@ -534,6 +556,41 @@ function offered(except: ReadonlyArray<string>) {
 /** Everything the Tags sidebar shows, with the note under its list. */
 function tagsSection() {
   return container.querySelector('nav[aria-label="Tags"]')?.textContent ?? "";
+}
+
+/** The cards in the list of Saves, each as its text. */
+function titles() {
+  return [...container.querySelectorAll('ul[aria-label="Saves"] li')].map(
+    (card) => card.textContent,
+  );
+}
+
+/** A sidebar row that narrows the list, by its section and name. */
+function sidebarRow(section: string, name: string) {
+  const row = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      `nav[aria-label="${section}"] button[aria-pressed]`,
+    ),
+  ].find((element) => element.textContent === name);
+  if (!row) throw new Error(`No ${name} in ${section}`);
+  return row;
+}
+
+/** Narrows the list to a sidebar row's Saves. */
+async function open(section: string, name: string) {
+  const row = sidebarRow(section, name);
+  await act(async () => row.click());
+  await settle();
+  return row;
+}
+
+/** The window comes forward, which rereads what it shows. */
+async function comeForward() {
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await settle();
+  await settle();
 }
 
 /** Types into the open prompt and confirms it. */
@@ -1362,21 +1419,6 @@ describe("Remote Library window", () => {
     const { api, calls } = fakeApi();
     window.pondRemoteLibrary = api;
     await connect();
-    const titles = () =>
-      [...container.querySelectorAll('ul[aria-label="Saves"] li')].map(
-        (card) => card.textContent,
-      );
-    const open = async (section: string, name: string) => {
-      const row = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          `nav[aria-label="${section}"] button[aria-pressed]`,
-        ),
-      ].find((element) => element.textContent === name);
-      if (!row) throw new Error(`No ${name} in ${section}`);
-      await act(async () => row.click());
-      await settle();
-      return row;
-    };
     expect(titles().join()).toContain("Harbour lights");
 
     /** The Save is in no folder, so the folder shows none and says so. */
@@ -1426,5 +1468,150 @@ describe("Remote Library window", () => {
     await open("Tags", "coastal");
     expect(calls).toContain('browse {"kind":"tag","name":"coastal"}');
     expect(titles()).toEqual([]);
+  });
+
+  it("keeps the folder clicked last when an earlier answer arrives late", async () => {
+    const { api, holdBrowse, stored } = fakeApi();
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.tags = ["coastal"];
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    /** The tag's Saves are asked for and the answer is slow; then an empty folder is clicked. */
+    const release = holdBrowse();
+    await act(async () => sidebarRow("Tags", "coastal").click());
+    await open("Folders", "Coast");
+    expect(titles()).toEqual([]);
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    await act(async () => release());
+    await settle();
+    expect(titles()).toEqual([]);
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(sidebarRow("Tags", "coastal").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+
+  it("rereads a filtered list when the window comes forward", async () => {
+    const { api, stored } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await open("Folders", "Coast");
+    expect(titles()).toEqual([]);
+
+    /** Another client files the Save in the folder. */
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.folderIds = ["folder-1"];
+    await comeForward();
+    expect(titles().join()).toContain("Harbour lights");
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("sends the note being typed when its Save leaves the filter", async () => {
+    const { api, calls, stored } = fakeApi();
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.tags = ["coastal"];
+    window.pondRemoteLibrary = api;
+    await connect();
+    await open("Tags", "coastal");
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    const note = details()?.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Note"]',
+    );
+    if (!note) throw new Error("No Note field");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(note, "Half a thought");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    /** Another client takes the tag off; the Save leaves the list and its panel goes, with no blur. */
+    save.tags = [];
+    await comeForward();
+    expect(details()).toBeNull();
+    expect(calls).toContain(
+      '{"kind":"note","id":"save-1","note":"Half a thought"}',
+    );
+    expect(save.note).toBe("Half a thought");
+  });
+
+  it("goes back to every Save when the folder shown, one above it, or the tag shown is removed", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await choose("Actions for Coast", "New Subfolder");
+    await answer("Tide Pools", "Create");
+    await open("Folders", "Tide Pools");
+    expect(titles()).toEqual([]);
+
+    /** Removing the parent removes the subfolder shown. */
+    await choose("Actions for Coast", "Remove Folder");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(titles().join()).toContain("Harbour lights");
+    expect(button("All Saves").getAttribute("aria-pressed")).toBe("true");
+
+    await open("Tags", "seaside");
+    expect(titles()).toEqual([]);
+    await choose("Actions for tag seaside", "Remove Tag");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(titles().join()).toContain("Harbour lights");
+    expect(button("All Saves").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("goes back to every Save and says why when what is shown was removed elsewhere", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await open("Folders", "Coast");
+    expect(titles()).toEqual([]);
+
+    /** Another client removes the folder. */
+    await api.organize({ kind: "folder.delete", id: "folder-1" });
+    await comeForward();
+    expect(container.textContent).toContain(
+      "That folder is no longer on the server. Showing all Saves.",
+    );
+    expect(titles().join()).toContain("Harbour lights");
+    expect(button("All Saves").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("tries the folder that failed again, not the list before it", async () => {
+    const { api, calls, failBrowse, stored } = fakeApi();
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.folderIds = ["folder-1"];
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    failBrowse();
+    await open("Folders", "Coast");
+    expect(container.textContent).toContain("The server didn't answer.");
+    const before = calls.filter((call) => call.startsWith("browse")).length;
+
+    await act(async () => button("Try Again").click());
+    await settle();
+    expect(calls.filter((call) => call.startsWith("browse"))).toHaveLength(
+      before + 1,
+    );
+    expect(container.textContent).not.toContain("The server didn't answer.");
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(titles().join()).toContain("Harbour lights");
   });
 });

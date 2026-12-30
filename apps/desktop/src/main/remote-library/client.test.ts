@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ApiSave } from "@pond/schema/api";
 import { folders, saves } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import Database from "better-sqlite3";
@@ -8,6 +9,10 @@ import { eq } from "drizzle-orm";
 import { app } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import {
+  REMOTE_BROWSE_LIMIT,
+  REMOTE_VIEW_UNOPENABLE_ERROR,
+} from "../../shared/remote-library-contracts";
 import type { RemoteEdit } from "../../shared/remote-library-contracts";
 import { registerPondOperations } from "../core/agent/operations";
 import { closeDb, getDb, getGlobalDb } from "../db";
@@ -608,6 +613,69 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     expect(await names()).toEqual(["coast"]);
   });
 
+  it("lists a folder's and a tag's Saves whatever their status, as the sidebar counts them", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Inbox Tray");
+    /** `save-1` is still being fetched, as a link pasted a moment ago is. */
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["unfinished"],
+      remove: [],
+    });
+    expect((await client.save("save-1")).status).not.toBe("complete");
+
+    const counted = (await client.folders()).find(
+      (entry) => entry.id === folder.id,
+    );
+    const inFolder = await client.browse(libraryId, {
+      kind: "folder",
+      id: folder.id,
+    });
+    expect(inFolder.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(inFolder.saves).toHaveLength(counted?.count ?? -1);
+    expect(inFolder.hasMore).toBe(false);
+
+    const tag = (await client.tags()).find(
+      (entry) => entry.name === "unfinished",
+    );
+    const tagged = await client.browse(libraryId, {
+      kind: "tag",
+      name: "unfinished",
+    });
+    expect(tagged.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(tagged.saves).toHaveLength(tag?.count ?? -1);
+
+    /** A folder or tag that holds nothing lists nothing, never every Save. */
+    const empty = await client.createFolder(libraryId, "Empty Tray");
+    expect(
+      (await client.browse(libraryId, { kind: "folder", id: empty.id })).saves,
+    ).toEqual([]);
+    expect(
+      (await client.browse(libraryId, { kind: "tag", name: "no-such-tag" }))
+        .saves,
+    ).toEqual([]);
+    await expect(
+      client.browse("another-library", { kind: "tag", name: "unfinished" }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: [],
+      remove: ["unfinished"],
+    });
+    await client.organize(libraryId, { kind: "folder.delete", id: folder.id });
+    await client.organize(libraryId, { kind: "folder.delete", id: empty.id });
+  });
+
   it("lists the Saves in a folder, with a tag and in a Smart Folder", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
@@ -985,6 +1053,220 @@ function reply(status: number, body: string): typeof fetch {
       headers: { "content-type": "application/json" },
     });
 }
+
+/** A Save as the server lists it. */
+function listed(id: string, extra: Partial<ApiSave> = {}): ApiSave {
+  return {
+    id,
+    libraryId: "lib-1",
+    source: "web",
+    url: `https://example.com/${id}`,
+    title: id,
+    description: null,
+    author: null,
+    siteName: null,
+    tags: [],
+    folderIds: [],
+    note: null,
+    rating: null,
+    favorite: false,
+    kind: "link",
+    status: "complete",
+    savedAt: 1_700_000_000_000,
+    publishedAt: null,
+    deletedAt: null,
+    media: { files: 0, width: null, height: null, duration: null, bytes: null },
+    thumbnail: false,
+    text: { caption: false, ocr: false, transcript: false },
+    ...extra,
+  };
+}
+
+interface Asked {
+  path: string;
+  body: Record<string, JsonValue>;
+}
+
+const AskedBody = z.record(z.string(), z.json());
+
+/** A tag filter, as a Smart Folder or a group holds it. */
+function tagRule(value: string) {
+  return {
+    combinator: "and",
+    rules: [{ field: "tags", operator: "some", value: [value] }],
+  };
+}
+
+/**
+ * A server whose every answer comes from `answer`, keeping what it was asked in `asked`.
+ * A request `fails` picks is answered as a server error.
+ */
+function scripted(
+  asked: Array<Asked>,
+  answer: (request: Asked) => JsonValue,
+  fails: (request: Asked) => boolean = () => false,
+): typeof fetch {
+  return async (input, init) => {
+    const request = {
+      path: new URL(String(input)).pathname.replace("/api/v2", ""),
+      body: AskedBody.parse(JSON.parse(String(init?.body ?? "{}"))),
+    };
+    asked.push(request);
+    return fails(request)
+      ? new Response(
+          JSON.stringify({
+            status: "error",
+            error: { code: "internal_error", message: "Unknown operator" },
+          }),
+          { status: 500, headers: { "content-type": "application/json" } },
+        )
+      : new Response(
+          JSON.stringify({ status: "success", data: answer(request) }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+  };
+}
+
+describe("remote Library client lists", () => {
+  it("asks for one page of a folder and says when there are more Saves", async () => {
+    const full = Array.from({ length: REMOTE_BROWSE_LIMIT }, (_, index) =>
+      listed(`save-${index}`, { folderIds: ["folder-1"] }),
+    );
+    const asked: Array<Asked> = [];
+    const fetcher = scripted(asked, () => full);
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    const page = await client.browse("lib-1", {
+      kind: "folder",
+      id: "folder-1",
+    });
+    expect(page.saves).toHaveLength(REMOTE_BROWSE_LIMIT);
+    expect(page.hasMore).toBe(true);
+    expect(asked).toEqual([
+      {
+        path: "/saves/get",
+        body: {
+          libraryId: "lib-1",
+          limit: REMOTE_BROWSE_LIMIT,
+          folderId: "folder-1",
+        },
+      },
+    ]);
+  });
+
+  it("asks an older server, which lists every Save, the way it understands", async () => {
+    const asked: Array<Asked> = [];
+    const fetcher = scripted(asked, ({ path }) =>
+      path === "/saves/get"
+        ? [listed("save-1", { tags: ["coast"] }), listed("save-2")]
+        : {
+            ids: ["save-1"],
+            saves: [listed("save-1", { tags: ["coast"] })],
+            total: 1,
+            nextCursor: null,
+            libraryId: "lib-1",
+            revision: 1,
+          },
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    const page = await client.browse("lib-1", { kind: "tag", name: "coast" });
+    expect(page.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(asked.map((request) => request.path)).toEqual([
+      "/saves/get",
+      "/library/query",
+    ]);
+    expect(asked[1]?.body.scope).toEqual({ tag: "coast" });
+  });
+
+  it("narrows a Smart Folder by every group it sits in, and says when it holds more than a page", async () => {
+    const view = (id: string, kind: string, parentId: string | null) => ({
+      id,
+      name: id,
+      kind,
+      parentId,
+      query: tagRule(id),
+      sortKey: "savedAt",
+      sortDir: "desc",
+    });
+    const asked: Array<Asked> = [];
+    const fetcher = scripted(asked, ({ path }) =>
+      path === "/library/views"
+        ? [
+            view("outer", "group", null),
+            view("inner", "group", "outer"),
+            view("leaf", "smart_folder", "inner"),
+            view("other", "smart_folder", null),
+          ]
+        : {
+            ids: ["save-1"],
+            saves: [listed("save-1")],
+            total: 900,
+            nextCursor: { value: 1, id: "save-1", libraryId: "lib-1" },
+            libraryId: "lib-1",
+            revision: 1,
+          },
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    /** Groups aren't offered as Smart Folders. */
+    expect((await client.views()).map((entry) => entry.id)).toEqual([
+      "leaf",
+      "other",
+    ]);
+
+    const page = await client.browse("lib-1", { kind: "view", id: "leaf" });
+    expect(page.hasMore).toBe(true);
+    const query = asked.at(-1);
+    expect(query?.path).toBe("/library/query");
+    expect(query?.body).toMatchObject({
+      libraryId: "lib-1",
+      include: ["saves"],
+      limit: REMOTE_BROWSE_LIMIT,
+      sortKey: "savedAt",
+      sortDir: "desc",
+      query: {
+        combinator: "and",
+        rules: [tagRule("leaf"), tagRule("inner"), tagRule("outer")],
+      },
+    });
+  });
+
+  it("says a Smart Folder the server can't run can't be opened here", async () => {
+    const fetcher = scripted(
+      [],
+      () => [
+        {
+          id: "odd",
+          name: "Odd",
+          kind: "smart_folder",
+          parentId: null,
+          query: { combinator: "and", rules: [] },
+          sortKey: "savedAt",
+          sortDir: "desc",
+        },
+      ],
+      ({ path }) => path === "/library/query",
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    await expect(
+      client.browse("lib-1", { kind: "view", id: "odd" }),
+    ).rejects.toThrow(REMOTE_VIEW_UNOPENABLE_ERROR);
+  });
+});
 
 describe("remote Library client responses", () => {
   it("passes on what the server's guard says to change", async () => {

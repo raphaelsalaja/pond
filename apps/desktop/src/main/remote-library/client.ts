@@ -29,6 +29,7 @@ import {
   REMOTE_LIBRARY_PAGE_SIZE,
   REMOTE_SERVER_DEFAULT_PORT,
   REMOTE_TAG_NAME_ERROR,
+  REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteEdit,
@@ -560,11 +561,65 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     };
   }
 
+  /**
+   * Runs a Library query. A Smart Folder the server stores but can't run, such as one with a filter
+   * this version doesn't know, is said to be that, not shown as a server error.
+   */
+  async function queried(
+    scope: RemoteScope,
+    body: Partial<ApiLibraryQueryRequest>,
+  ) {
+    try {
+      return await json("/library/query", ApiQueryPageSchema, {
+        method: "POST",
+        body,
+      });
+    } catch (error) {
+      if (
+        scope.kind === "view" &&
+        error instanceof RemoteLibraryError &&
+        error.kind === "response" &&
+        error.code !== "library_mismatch"
+      ) {
+        throw new RemoteLibraryError(
+          REMOTE_VIEW_UNOPENABLE_ERROR,
+          "response",
+          error.code,
+        );
+      }
+      throw error;
+    }
+  }
+
   /** The Saves in a folder, with a tag or in a Smart Folder, refused if the server now serves another Library. */
   async function browse(
     libraryId: string,
     scope: RemoteScope,
   ): Promise<RemoteSavesPage> {
+    if (scope.kind !== "view") {
+      /** The list route counts what the sidebar counts: Saves of any status, still fetching or failed included. */
+      const { data: listed } = await json("/saves/get", SaveListSchema, {
+        method: "POST",
+        body: {
+          libraryId,
+          limit: REMOTE_BROWSE_LIMIT,
+          ...(scope.kind === "folder"
+            ? { folderId: scope.id }
+            : { tag: scope.name }),
+        },
+      });
+      const inScope = (save: RemoteSave) =>
+        scope.kind === "folder"
+          ? save.folderIds.includes(scope.id)
+          : save.tags.includes(scope.name);
+      if (listed.every(inScope)) {
+        return {
+          saves: listed,
+          hasMore: listed.length === REMOTE_BROWSE_LIMIT,
+        };
+      }
+      /** A server from before the list took a folder or a tag answers with every Save, so it is asked the older way. */
+    }
     const narrowed: Partial<ApiLibraryQueryRequest> =
       scope.kind === "view"
         ? await viewRequest(scope.id)
@@ -574,14 +629,11 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
                 ? { folderIds: [scope.id] }
                 : { tag: scope.name },
           };
-    const { data } = await json("/library/query", ApiQueryPageSchema, {
-      method: "POST",
-      body: {
-        ...narrowed,
-        libraryId,
-        include: ["saves"],
-        limit: REMOTE_BROWSE_LIMIT,
-      },
+    const { data } = await queried(scope, {
+      ...narrowed,
+      libraryId,
+      include: ["saves"],
+      limit: REMOTE_BROWSE_LIMIT,
     });
     if (data.libraryId !== libraryId) {
       throw new RemoteLibraryError(
