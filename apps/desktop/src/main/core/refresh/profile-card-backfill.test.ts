@@ -131,6 +131,22 @@ describe.skipIf(!nativeSqliteAvailable())("startProfileCardBackfill", () => {
     expect(rendered).toEqual([]);
   });
 
+  it("stops once its Library has closed, and renders no more cards", async () => {
+    const { insert, runtime, rendered } = setup();
+    insert("a", profileRaw(3), [...CARD, AVATAR]);
+    insert("b", profileRaw(3), [...CARD, AVATAR]);
+    const renderCover = async (id: string) => {
+      /** The user opens another Library while the first card renders. */
+      databases.at(-1)?.close();
+      return runtime.renderCover(id);
+    };
+
+    await expect(
+      startProfileCardBackfill({ ...runtime, renderCover }),
+    ).resolves.toEqual({ ok: true, rendered: 1 });
+    expect(rendered).toEqual(["a"]);
+  });
+
   it("carries on after a card that fails to render", async () => {
     const { insert, runtime, rendered } = setup();
     insert("a", profileRaw(3), [...CARD, AVATAR]);
