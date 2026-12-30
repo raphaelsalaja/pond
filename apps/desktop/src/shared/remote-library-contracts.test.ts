@@ -60,4 +60,52 @@ describe("a change the Remote Library window sends", () => {
     });
     expect(parsed).toEqual({ kind: "folder.delete", id: "folder-1" });
   });
+
+  it("refuses empty and over-long tag and group names", () => {
+    const long = "a".repeat(201);
+    for (const name of ["", "   ", long]) {
+      expect(accepts({ kind: "tag.rename", from: "coast", to: name })).toBe(
+        false,
+      );
+      expect(accepts({ kind: "tag.rename", from: name, to: "coast" })).toBe(
+        false,
+      );
+      expect(accepts({ kind: "tag.delete", name })).toBe(false);
+      expect(accepts({ kind: "group.create", name })).toBe(false);
+      expect(accepts({ kind: "group.rename", from: "Places", to: name })).toBe(
+        false,
+      );
+      expect(accepts({ kind: "group.delete", name })).toBe(false);
+      expect(accepts({ kind: "group.add", tag: name, group: "Places" })).toBe(
+        false,
+      );
+      expect(accepts({ kind: "group.add", tag: "coast", group: name })).toBe(
+        false,
+      );
+      expect(
+        RemoteOrganizeInputSchema.safeParse({
+          kind: "tag.merge",
+          from: ["coast"],
+          to: name,
+        }).success,
+      ).toBe(false);
+      expect(
+        RemoteOrganizeInputSchema.safeParse({
+          kind: "tag.merge",
+          from: [name],
+          to: "coast",
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      RemoteOrganizeInputSchema.safeParse({
+        kind: "tag.merge",
+        from: [],
+        to: "coast",
+      }).success,
+    ).toBe(false);
+    expect(accepts({ kind: "tag.rename", from: "coast", to: "shore" })).toBe(
+      true,
+    );
+  });
 });

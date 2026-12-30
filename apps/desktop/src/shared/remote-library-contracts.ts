@@ -166,6 +166,13 @@ export type RemoteOrganize = z.infer<typeof RemoteOrganizeInputSchema>;
 /** The most Saves a folder, tag or Smart Folder shows: one page of the server's query. */
 export const REMOTE_BROWSE_LIMIT = 500;
 export const REMOTE_SCOPE_ERROR = "Pond can't open that. Choose it again.";
+/** Shown when a tag name has nothing the server keeps: it strips everything but letters, numbers, spaces and / : . - */
+export const REMOTE_TAG_NAME_ERROR =
+  "Enter a tag name with letters or numbers.";
+
+/** How long the window reuses the tag groups it last read, when nothing changed them here. */
+export const REMOTE_GROUPS_FRESH_MS = 60_000;
+
 /** Shown when a change is outside what `RemoteOrganizeInputSchema` accepts. */
 export const REMOTE_ORGANIZE_LIMITS_ERROR =
   "Pond can't send that change. A name holds up to 200 characters.";
@@ -233,7 +240,10 @@ export interface RemoteLibraryApi {
     OkResult<{ tags: Array<RemoteTag>; groups: Array<RemoteTagGroup> }>
   >;
   /** Changes a folder, tag or tag group in the server's Library. */
-  organize(input: RemoteOrganizeInput): Promise<OkResult>;
+  /** `affected` is how many records the server says it changed, or null when it doesn't say. */
+  organize(
+    input: RemoteOrganizeInput,
+  ): Promise<OkResult<{ affected: number | null }>>;
   openUrl(url: string): Promise<void>;
 }
 

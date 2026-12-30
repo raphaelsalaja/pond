@@ -9,7 +9,9 @@ export interface SidebarAction {
   destructive?: boolean;
   /** Draws a line above this action. */
   separated?: boolean;
-  run: () => void;
+  run?: () => void;
+  /** Rows of a submenu, when the action needs one of a fixed set picked. */
+  choices?: ReadonlyArray<{ label: string; run: () => void }>;
 }
 
 interface RowStyle extends CSSProperties {
@@ -128,13 +130,32 @@ export function SidebarRow({
                 action.separated ? (
                   <Menu.Separator key={`${action.label}-line`} />
                 ) : null,
-                <Menu.Item
-                  key={action.label}
-                  variant={action.destructive ? "destructive" : undefined}
-                  onClick={action.run}
-                >
-                  <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
-                </Menu.Item>,
+                action.choices ? (
+                  <Menu.SubmenuRoot key={action.label}>
+                    <Menu.SubmenuTrigger>
+                      <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
+                    </Menu.SubmenuTrigger>
+                    <Menu.Portal>
+                      <Menu.Positioner side="inline-end" align="start">
+                        <Menu.Popup>
+                          {action.choices.map((choice) => (
+                            <Menu.Item key={choice.label} onClick={choice.run}>
+                              <Menu.ItemLabel>{choice.label}</Menu.ItemLabel>
+                            </Menu.Item>
+                          ))}
+                        </Menu.Popup>
+                      </Menu.Positioner>
+                    </Menu.Portal>
+                  </Menu.SubmenuRoot>
+                ) : (
+                  <Menu.Item
+                    key={action.label}
+                    variant={action.destructive ? "destructive" : undefined}
+                    onClick={action.run}
+                  >
+                    <Menu.ItemLabel>{action.label}</Menu.ItemLabel>
+                  </Menu.Item>
+                ),
               ])}
             </Menu.Popup>
           </Menu.Positioner>

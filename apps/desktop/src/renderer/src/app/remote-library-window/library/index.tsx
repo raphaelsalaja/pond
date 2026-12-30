@@ -16,7 +16,7 @@ import type {
   RemoteSave,
   RemoteServer,
 } from "@shared/remote-library-contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Folders } from "../folders";
 import { Organize } from "../organize";
@@ -129,6 +129,11 @@ function Card({
 
 const UNREAD_EDIT =
   "Saved on the server. Pond couldn't read it back, so this may be out of date.";
+
+/** Whether two lists hold the same names, in any order. */
+function sameNames(a: ReadonlyArray<string>, b: ReadonlyArray<string>) {
+  return a.length === b.length && a.every((name) => b.includes(name));
+}
 
 /** Tags typed together, separated by commas. */
 function tagsIn(draft: string): Array<string> {
@@ -435,6 +440,28 @@ export function RemoteLibrary({
 
   /** Counts changes this window made to the list, so an older refresh never replaces a newer edit. */
   const changes = useRef(0);
+  /** Counts changes to folders, tags and tag groups made here. */
+  const organized = useRef(0);
+  /**
+   * Saves read back by an edit that was sent before such a change finished. One may still carry
+   * a tag's old name, so it never replaces what the reload after the change showed.
+   */
+  const outdated = useRef(new WeakSet<RemoteSave>());
+  const editing = useMemo<RemoteLibraryApi>(() => {
+    const marked = async (sent: ReturnType<RemoteLibraryApi["edit"]>) => {
+      const before = organized.current;
+      const result = await sent;
+      if (result.ok && result.save && before !== organized.current) {
+        outdated.current.add(result.save);
+      }
+      return result;
+    };
+    return {
+      ...api,
+      editTags: (input) => marked(api.editTags(input)),
+      edit: (input) => marked(api.edit(input)),
+    };
+  }, [api]);
   const shown = useRef<Listing | null>(null);
   useEffect(() => {
     shown.current = listing;
@@ -519,29 +546,36 @@ export function RemoteLibrary({
     void load({ query: null, scope }, null);
   };
 
-  /** A folder changed on the server: its name, its place, or which Saves are in it or in Trash. */
-  const reloadAfterChange = async (gone?: RemoteScope) => {
-    const current = shown.current;
-    /** What was removed or renamed away can't be listed any more, so the list goes back to every Save. */
-    const shownNow =
-      gone && sameScope(current?.scope ?? null, gone) ? null : current;
-    await Promise.all([
-      loadFolders(),
-      loadTags(),
-      loadViews(),
-      shownNow && (shownNow.query || shownNow.scope)
-        ? load(shownNow, null)
-        : api
-            .list(
+  /** A folder, tag, tag group or Smart Folder changed on the server, so the sidebar and the Saves are read again. */
+  const reloadAfterChange = useCallback(
+    async (gone?: RemoteScope) => {
+      organized.current += 1;
+      const current = shown.current;
+      /** What was removed or renamed away can't be listed any more, so the list goes back to every Save. */
+      const shownNow =
+        gone && sameScope(current?.scope ?? null, gone) ? null : current;
+      const view: View =
+        shownNow && (shownNow.query || shownNow.scope)
+          ? { query: shownNow.query, scope: shownNow.scope }
+          : NEWEST;
+      await Promise.all([
+        loadFolders(),
+        loadTags(),
+        loadViews(),
+        (view === NEWEST
+          ? api.list(
               0,
               Math.min(
                 Math.max(shownNow?.saves.length ?? 0, REMOTE_LIBRARY_PAGE_SIZE),
                 REMOTE_LIBRARY_MAX_PAGE,
               ),
             )
-            .then((result) => apply(result, NEWEST, null)),
-    ]);
-  };
+          : fetchPage(view, 0)
+        ).then((result) => apply(result, view, null)),
+      ]);
+    },
+    [api, apply, fetchPage, loadFolders, loadTags, loadViews],
+  );
 
   useEffect(() => {
     let active = true;
@@ -585,6 +619,14 @@ export function RemoteLibrary({
   const replaceSave = useCallback(
     (changed: RemoteSave) => {
       changes.current += 1;
+      if (outdated.current.has(changed)) {
+        /** Its tags and folders may carry a name that is gone, so the server is read instead. */
+        void reloadAfterChange();
+        return;
+      }
+      const before = shown.current?.saves.find(
+        (save) => save.id === changed.id,
+      );
       setListing((current) =>
         current
           ? {
@@ -595,11 +637,13 @@ export function RemoteLibrary({
             }
           : current,
       );
-      /** The edit may have made a tag or changed how many Saves a folder or tag holds. */
-      void loadFolders();
-      void loadTags();
+      /** Only an edit to a Save's folders or tags changes what the sidebar counts. */
+      if (!before || !sameNames(before.folderIds, changed.folderIds)) {
+        void loadFolders();
+      }
+      if (!before || !sameNames(before.tags, changed.tags)) void loadTags();
     },
-    [loadFolders, loadTags],
+    [loadFolders, loadTags, reloadAfterChange],
   );
 
   const removeTrashed = useCallback((gone: RemoteSave) => {
@@ -787,7 +831,7 @@ export function RemoteLibrary({
         {selected ? (
           <Details
             key={selected.id}
-            api={api}
+            api={editing}
             save={selected}
             folders={folders}
             onFolderCreated={addFolder}

@@ -1,6 +1,7 @@
 import type { ApiSaveText } from "@pond/schema/api";
 import log from "electron-log/main.js";
 import type { OkFailure, OkResult } from "../../shared/query-contracts-shared";
+import { REMOTE_GROUPS_FRESH_MS } from "../../shared/remote-library-contracts";
 import type {
   RemoteConnectInput,
   RemoteEdit,
@@ -79,6 +80,15 @@ export function createRemoteSession({
 }: RemoteSessionOptions) {
   let client: RemoteLibraryClient | null = null;
   let server: RemoteServer | null = null;
+  /**
+   * The tag groups as last read. Reading them takes two requests, and they change far less often
+   * than tags, so the window's refresh reuses them for a while. A change made here reads them again.
+   */
+  let groupsRead: {
+    from: RemoteLibraryClient;
+    at: number;
+    groups: Array<RemoteTagGroup>;
+  } | null = null;
 
   async function run<Data extends object>(
     request: (client: RemoteLibraryClient) => Promise<Data>,
@@ -237,20 +247,27 @@ export function createRemoteSession({
     const libraryId = server?.libraryId;
     return run(async (remote) => {
       if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
+      const fresh =
+        groupsRead?.from === remote &&
+        Date.now() - groupsRead.at < REMOTE_GROUPS_FRESH_MS;
       const [all, groups] = await Promise.all([
         remote.tags(),
-        remote.tagGroups(libraryId),
+        fresh && groupsRead ? groupsRead.groups : remote.tagGroups(libraryId),
       ]);
+      if (!fresh) groupsRead = { from: remote, at: Date.now(), groups };
       return { tags: all, groups };
     });
   }
 
-  function organize(input: RemoteOrganize): Promise<OkResult> {
+  function organize(
+    input: RemoteOrganize,
+  ): Promise<OkResult<{ affected: number | null }>> {
     const libraryId = server?.libraryId;
+    /** Whatever happens to the change, the groups are read again next time. */
+    groupsRead = null;
     return run(async (remote) => {
       if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
-      await remote.organize(libraryId, input);
-      return {};
+      return await remote.organize(libraryId, input);
     });
   }
 
