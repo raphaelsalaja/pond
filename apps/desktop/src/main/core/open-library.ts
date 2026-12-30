@@ -1,4 +1,8 @@
-import { guestLibrary, outsideLibrary } from "../database/guest";
+import {
+  guestLibrary,
+  outsideLibrary,
+  untilLibraryOpens,
+} from "../database/guest";
 import { openLibrary, shownLibrary } from "../db";
 import type { Db } from "../db";
 import { libraryNameFromPath } from "../lib/library-id";
@@ -34,13 +38,26 @@ export async function inOpenLibrary<T>(run: () => Promise<T>): Promise<T> {
 /**
  * Runs a window's call in the Library the window shows. The call starts from no Library,
  * whatever it inherited from where its listener was made, so it never stays in one that
- * has closed. It never opens a Library: with none open, `run` works as it always has.
+ * has closed. It never opens a Library: with none open yet, `run` works on the one that
+ * opens, which its own reads wait for.
  */
 export function inShownLibrary<T>(run: () => Promise<T>): Promise<T> {
   return outsideLibrary(() => {
     const shown = shownLibrary();
-    return shown ? enter(shown, run) : run();
+    return shown ? enter(shown, run) : untilLibraryOpens(run);
   });
+}
+
+/**
+ * Makes a scheduled job that works on the Library run in the one the window shows when
+ * the job starts. A run still going when another Library opens stays in the first, and
+ * stops at its closed index.
+ */
+export function libraryJob<T>(job: () => Promise<T> | T): () => Promise<void> {
+  return () =>
+    inShownLibrary(async () => {
+      await job();
+    });
 }
 
 /**

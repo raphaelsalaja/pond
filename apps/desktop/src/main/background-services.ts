@@ -26,7 +26,7 @@ import { syncLibraryRootMetadata } from "./core/library-ops";
 import { stopLibraryTransfers } from "./core/library-transfers";
 import { startNoteLockSession } from "./core/note-lock/auto-lock";
 import { sweepLockedNotes } from "./core/note-lock/lock-note";
-import { inShownLibrary } from "./core/open-library";
+import { inOpenLibrary, inShownLibrary } from "./core/open-library";
 import { flushGovernor } from "./core/pipeline/rate-governor";
 import {
   releaseReconcilerForQuit,
@@ -109,7 +109,7 @@ export async function startBackgroundServices(
   ]);
 
   await startUpkeep();
-  await sweepLockedNotes().catch((cause: unknown) =>
+  await inOpenLibrary(sweepLockedNotes).catch((cause: unknown) =>
     log.warn("[pond] locked Note sweep failed", cause),
   );
   await startScheduledFetching();
