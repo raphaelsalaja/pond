@@ -546,4 +546,40 @@ exports.run = async (ctx) => {
     async () => (await serverSavesList(port)).length === live - 2,
     10_000,
   );
+
+  /** A folder goes into another folder, then moves up among its new siblings. */
+  const named = async (name) =>
+    (await serverFolders(port)).find((folder) => folder.name === name);
+  const moodboard = await named("Moodboard");
+  await pick("Actions for Cover Ideas", "Move To");
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === "Moodboard")`,
+        on,
+      ),
+    10_000,
+  );
+  await ctx.wait(400);
+  await ctx.shot("16-move-folder-to", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === "Moodboard").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () => (await named("Cover Ideas")).parentId === moodboard.id,
+    10_000,
+  );
+  const order = async () =>
+    (await serverFolders(port))
+      .filter((folder) => folder.parentId === null)
+      .map((folder) => folder.name);
+  const before = await order();
+  await pick("Actions for Archive", "Move Up");
+  await ctx.waitFor(async () => {
+    const now = await order();
+    return now.indexOf("Archive") === before.indexOf("Archive") - 1;
+  }, 10_000);
+  await ctx.wait(600);
+  await ctx.shot("17-folder-moved", on);
 };
