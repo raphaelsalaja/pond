@@ -346,6 +346,11 @@ async function openPondDb(): Promise<Db> {
   return entry.db;
 }
 
+/** The Library the window shows, if it is open now. Never opens one. */
+export function shownLibrary(): { paths: PondPaths; db: Db } | null {
+  return primary;
+}
+
 /**
  * The Library the running code works on, with its paths and its index read together: the
  * visited one inside a visit, else the one the window shows, opened first if need be.

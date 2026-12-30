@@ -2,6 +2,7 @@ import type { Prefs } from "@pond/schema/db";
 import { BrowserWindow } from "electron";
 import log from "electron-log/main.js";
 import { IPC } from "../../shared/constants";
+import { outsideLibrary } from "../database/guest";
 import { labelWork } from "../lib/main-thread-work";
 import { getPrefs } from "./prefs";
 import { getStorageSnapshot } from "./storage-stats";
@@ -102,7 +103,10 @@ export async function applyStorageWatcherPrefs(): Promise<void> {
   }
   if (timer) clearInterval(timer);
   intervalMs = nextMs;
-  timer = setInterval(() => void labelWork("storage-guard", runTick), nextMs);
+  /** Settings can start this from a Library's query; it watches whichever Library is open. */
+  timer = outsideLibrary(() =>
+    setInterval(() => void labelWork("storage-guard", runTick), nextMs),
+  );
   void labelWork("storage-guard", runTick);
 }
 

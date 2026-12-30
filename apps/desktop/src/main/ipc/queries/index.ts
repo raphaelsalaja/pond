@@ -1,4 +1,5 @@
 import { IPC } from "../../../shared/constants";
+import { inShownLibrary } from "../../core/open-library";
 import { safeHandle } from "../helpers";
 import type { QueryParams } from "./params";
 import type { runQuery } from "./registry";
@@ -27,6 +28,7 @@ export function loadQueryRegistry(): Promise<typeof runQuery> {
 export function registerQueryHandler(): void {
   safeHandle(IPC.query, async (event, name: string, raw?: QueryParams) => {
     const run = await loadQueryRegistry();
-    return run(event, name, raw);
+    /** A query still running when another Library opens stays in the one it started in. */
+    return inShownLibrary(() => run(event, name, raw));
   });
 }
