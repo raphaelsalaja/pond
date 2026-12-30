@@ -423,7 +423,8 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
   routes.post("/title", async (c) => {
     const parsed = ApiTitleRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    requireLibrary(runtime, parsed.data.libraryId);
+    /** A rename runs in the open Library. */
+    openLibraryOnly(runtime, parsed.data.libraryId);
     await requireSaves(runtime, [parsed.data.id]);
     const data = await runtime.renameSave({
       id: parsed.data.id,
