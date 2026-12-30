@@ -1,12 +1,18 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ApiSave } from "@pond/schema/api";
 import { folders, saves } from "@pond/schema/db";
 import type { JsonValue } from "@pond/schema/json";
 import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import { app } from "electron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import {
+  REMOTE_BROWSE_LIMIT,
+  REMOTE_VIEW_UNOPENABLE_ERROR,
+} from "../../shared/remote-library-contracts";
 import type { RemoteEdit } from "../../shared/remote-library-contracts";
 import { registerPondOperations } from "../core/agent/operations";
 import { closeDb, getDb, getGlobalDb } from "../db";
@@ -50,6 +56,18 @@ async function seed(id: string, title: string, savedAt: number) {
       mediaType: "link",
       savedAt: new Date(savedAt),
     })
+    .run();
+}
+
+/**
+ * Folders, tags and Smart Folders list only Saves that finished saving, and a finished Save
+ * needs its metadata file to be edited. A seeded Save has none, so it is marked finished only to be listed.
+ */
+async function listable(id: string, finished: boolean) {
+  (await getDb())
+    .update(saves)
+    .set({ status: finished ? "complete" : "ingesting" })
+    .where(eq(saves.id, id))
     .run();
 }
 
@@ -475,6 +493,483 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     expect((await client.save("save-1")).folderIds).toEqual([folder.id]);
   });
 
+  it("nests, renames and removes folders, keeping their Saves", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const named = async (name: string) => {
+      const found = (await client.folders()).find(
+        (folder) => folder.name === name,
+      );
+      if (!found) throw new Error(`No folder named ${name}`);
+      return found;
+    };
+    const parent = await client.createFolder(libraryId, "Harbour");
+    await client.organize(libraryId, {
+      kind: "folder.create",
+      name: "Boats",
+      parentId: parent.id,
+    });
+    const child = await named("Boats");
+    expect(child.parentId).toBe(parent.id);
+
+    await client.organize(libraryId, {
+      kind: "folder.rename",
+      id: child.id,
+      name: "Sailing Boats",
+    });
+    expect((await named("Sailing Boats")).id).toBe(child.id);
+
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [child.id],
+      remove: [],
+    });
+    await client.organize(libraryId, {
+      kind: "folder.delete",
+      id: parent.id,
+    });
+    const names = (await client.folders()).map((folder) => folder.name);
+    expect(names).not.toContain("Harbour");
+    expect(names).not.toContain("Sailing Boats");
+    const kept = await client.save("save-1");
+    expect(kept.deletedAt).toBeNull();
+    expect(kept.folderIds).not.toContain(child.id);
+    expect((await client.list(0)).saves.map((save) => save.id)).toContain(
+      "save-1",
+    );
+  });
+
+  it("renames, merges, groups and removes tags", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const names = async () =>
+      (await client.tags()).map((tag) => tag.name).sort();
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["seaside", "shoreline", "dock"],
+      remove: [],
+    });
+    expect(await names()).toEqual(["dock", "seaside", "shoreline"]);
+
+    await client.organize(libraryId, {
+      kind: "tag.rename",
+      from: "seaside",
+      to: "coast",
+    });
+    await client.organize(libraryId, {
+      kind: "tag.merge",
+      from: ["shoreline"],
+      to: "coast",
+    });
+    expect(await names()).toEqual(["coast", "dock"]);
+    expect((await client.save("save-1")).tags.sort()).toEqual([
+      "coast",
+      "dock",
+    ]);
+
+    await client.organize(libraryId, { kind: "group.create", name: "Places" });
+    await client.organize(libraryId, {
+      kind: "group.add",
+      tag: "coast",
+      group: "Places",
+    });
+    expect(await client.tagGroups(libraryId)).toEqual([
+      { name: "Places", tagNames: ["coast"] },
+    ]);
+    await client.organize(libraryId, {
+      kind: "group.rename",
+      from: "Places",
+      to: "Coasts",
+    });
+    await client.organize(libraryId, {
+      kind: "group.remove",
+      tag: "coast",
+      group: "Coasts",
+    });
+    expect(await client.tagGroups(libraryId)).toEqual([
+      { name: "Coasts", tagNames: [] },
+    ]);
+    await client.organize(libraryId, { kind: "group.delete", name: "Coasts" });
+    expect(await client.tagGroups(libraryId)).toEqual([]);
+    expect(await names()).toEqual(["coast", "dock"]);
+
+    /** Removing a tag takes it off the Save and keeps the Save. */
+    await client.organize(libraryId, { kind: "tag.delete", name: "dock" });
+    expect(await names()).toEqual(["coast"]);
+    expect((await client.save("save-1")).tags).toEqual(["coast"]);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, { kind: "tag.delete", name: "coast" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.organize("another-library", { kind: "tag.delete", name: "coast" }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    await expect(client.tagGroups("another-library")).rejects.toMatchObject({
+      code: "library_mismatch",
+    });
+    expect(await names()).toEqual(["coast"]);
+  });
+
+  it("lists a folder's and a tag's Saves whatever their status, as the sidebar counts them", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Inbox Tray");
+    /** `save-1` is still being fetched, as a link pasted a moment ago is. */
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["unfinished"],
+      remove: [],
+    });
+    expect((await client.save("save-1")).status).not.toBe("complete");
+
+    const counted = (await client.folders()).find(
+      (entry) => entry.id === folder.id,
+    );
+    const inFolder = await client.browse(libraryId, {
+      kind: "folder",
+      id: folder.id,
+    });
+    expect(inFolder.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(inFolder.saves).toHaveLength(counted?.count ?? -1);
+    expect(inFolder.hasMore).toBe(false);
+
+    const tag = (await client.tags()).find(
+      (entry) => entry.name === "unfinished",
+    );
+    const tagged = await client.browse(libraryId, {
+      kind: "tag",
+      name: "unfinished",
+    });
+    expect(tagged.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(tagged.saves).toHaveLength(tag?.count ?? -1);
+
+    /** A folder or tag that holds nothing lists nothing, never every Save. */
+    const empty = await client.createFolder(libraryId, "Empty Tray");
+    expect(
+      (await client.browse(libraryId, { kind: "folder", id: empty.id })).saves,
+    ).toEqual([]);
+    expect(
+      (await client.browse(libraryId, { kind: "tag", name: "no-such-tag" }))
+        .saves,
+    ).toEqual([]);
+    await expect(
+      client.browse("another-library", { kind: "tag", name: "unfinished" }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: [],
+      remove: ["unfinished"],
+    });
+    await client.organize(libraryId, { kind: "folder.delete", id: folder.id });
+    await client.organize(libraryId, { kind: "folder.delete", id: empty.id });
+  });
+
+  it("lists the Saves in a folder, with a tag and in a Smart Folder", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const ids = async (scope: Parameters<typeof client.browse>[1]) =>
+      (await client.browse(libraryId, scope)).saves.map((save) => save.id);
+    const folder = await client.createFolder(libraryId, "Slipway");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["granite"],
+      remove: [],
+    });
+    await listable("save-1", true);
+    expect(await ids({ kind: "folder", id: folder.id })).toEqual(["save-1"]);
+    expect(await ids({ kind: "tag", name: "granite" })).toEqual(["save-1"]);
+
+    await client.organize(libraryId, {
+      kind: "view.create",
+      name: "Stone",
+      from: { kind: "tag", name: "granite" },
+    });
+    await client.organize(libraryId, {
+      kind: "view.create",
+      name: "On the Slipway",
+      from: { kind: "folder", id: folder.id },
+    });
+    const named = async (name: string) =>
+      (await client.views()).find((view) => view.name === name);
+    const stone = await named("Stone");
+    const slipway = await named("On the Slipway");
+    if (!stone || !slipway) throw new Error("The Smart Folders weren't made");
+    expect(stone.kind).toBe("smart_folder");
+    expect(await ids({ kind: "view", id: stone.id })).toEqual(["save-1"]);
+    expect(await ids({ kind: "view", id: slipway.id })).toEqual(["save-1"]);
+
+    /** A Smart Folder follows its filter: untag the Save and it leaves. */
+    await listable("save-1", false);
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: [],
+      remove: ["granite"],
+    });
+    await listable("save-1", true);
+    expect(await ids({ kind: "view", id: stone.id })).toEqual([]);
+
+    await client.organize(libraryId, {
+      kind: "view.rename",
+      id: stone.id,
+      name: "Rock",
+    });
+    expect((await named("Rock"))?.id).toBe(stone.id);
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.browse(libraryId, { kind: "view", id: stone.id }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      stranger.organize(libraryId, { kind: "view.delete", id: stone.id }),
+    ).rejects.toMatchObject({ kind: "token" });
+    await expect(
+      client.browse("another-library", { kind: "folder", id: folder.id }),
+    ).rejects.toMatchObject({ kind: "response" });
+    await expect(
+      client.organize("another-library", { kind: "view.delete", id: stone.id }),
+    ).rejects.toMatchObject({ code: "library_mismatch" });
+    expect(await named("Rock")).toBeDefined();
+
+    /** Removing a Smart Folder keeps the Saves it showed. */
+    await client.organize(libraryId, { kind: "view.delete", id: stone.id });
+    await client.organize(libraryId, { kind: "view.delete", id: slipway.id });
+    expect(await client.views()).toEqual([]);
+    await expect(
+      client.browse(libraryId, { kind: "view", id: stone.id }),
+    ).rejects.toThrow("That Smart Folder is no longer on the server.");
+    expect((await client.save("save-1")).folderIds).toContain(folder.id);
+    await listable("save-1", false);
+  });
+
+  it("never merges on a rename, and merges only into another tag that exists", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    /** Tags on a Save; an earlier test's tag stays listed with no Saves. */
+    const names = async () =>
+      (await client.tags())
+        .filter((tag) => tag.count > 0)
+        .map((tag) => tag.name)
+        .sort();
+    const before = (await client.save("save-1")).tags;
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["alpha", "beta"],
+      remove: before,
+    });
+    expect(await names()).toEqual(["alpha", "beta"]);
+
+    /** The server would merge these two; the window asks for a merge by name instead. */
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.rename",
+        from: "alpha",
+        to: "Beta",
+      }),
+    ).rejects.toThrow("A tag with that name already exists.");
+    /** The server would rename "alpha" to the typo on every Save. */
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.merge",
+        from: ["alpha"],
+        to: "betta",
+      }),
+    ).rejects.toThrow("No tag has that name.");
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.merge",
+        from: ["alpha"],
+        to: "Alpha",
+      }),
+    ).rejects.toThrow("Choose a different tag to merge into.");
+    await expect(
+      client.organize(libraryId, {
+        kind: "tag.rename",
+        from: "alpha",
+        to: "!",
+      }),
+    ).rejects.toThrow("Enter a tag name with letters or numbers.");
+    expect(await names()).toEqual(["alpha", "beta"]);
+    expect((await client.save("save-1")).tags.sort()).toEqual([
+      "alpha",
+      "beta",
+    ]);
+
+    /** The same name once stored, and a tag that isn't there, change nothing and say so. */
+    expect(
+      await client.organize(libraryId, {
+        kind: "tag.rename",
+        from: "alpha",
+        to: "alpha!",
+      }),
+    ).toEqual({ affected: 0 });
+    expect(
+      await client.organize(libraryId, { kind: "tag.delete", name: "gone" }),
+    ).toEqual({ affected: 0 });
+
+    /** The server strips what a tag name can't hold. */
+    const renamed = await client.organize(libraryId, {
+      kind: "tag.rename",
+      from: "alpha",
+      to: "R&D",
+    });
+    expect(renamed.affected).toBeGreaterThan(0);
+    expect(await names()).toEqual(["RD", "beta"]);
+
+    const merged = await client.organize(libraryId, {
+      kind: "tag.merge",
+      from: ["RD"],
+      to: "beta",
+    });
+    expect(merged.affected).toBeGreaterThan(0);
+    expect(await names()).toEqual(["beta"]);
+    expect((await client.save("save-1")).tags).toEqual(["beta"]);
+  });
+
+  it("refuses a second tag group of the same name", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    await client.organize(libraryId, { kind: "group.create", name: "Docks" });
+    await expect(
+      client.organize(libraryId, { kind: "group.create", name: "docks" }),
+    ).rejects.toThrow("A tag group with that name already exists.");
+    expect(
+      (await client.tagGroups(libraryId)).map((group) => group.name),
+    ).toEqual(["Docks"]);
+    await client.organize(libraryId, { kind: "group.delete", name: "Docks" });
+  });
+
+  it("removes a parent with its subfolders and sends no Save to Trash", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const parent = await client.createFolder(libraryId, "Drafts");
+    for (const name of ["Inked", "Pencil"]) {
+      await client.organize(libraryId, {
+        kind: "folder.create",
+        name,
+        parentId: parent.id,
+      });
+    }
+    const children = (await client.folders()).filter(
+      (folder) => folder.parentId === parent.id,
+    );
+    expect(children.map((folder) => folder.name).sort()).toEqual([
+      "Inked",
+      "Pencil",
+    ]);
+    const [inked] = children;
+    if (!inked) throw new Error("The subfolders weren't made");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [parent.id, inked.id],
+      remove: [],
+    });
+
+    await client.organize(libraryId, { kind: "folder.delete", id: parent.id });
+    const names = (await client.folders()).map((folder) => folder.name);
+    for (const name of ["Drafts", "Inked", "Pencil"]) {
+      expect(names).not.toContain(name);
+    }
+    const kept = await client.save("save-1");
+    expect(kept.deletedAt).toBeNull();
+    expect(kept.folderIds).not.toContain(parent.id);
+    expect(kept.folderIds).not.toContain(inked.id);
+  });
+
+  it("deletes no Save for good whatever folders.delete is sent", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Scrap");
+    await client.edit(libraryId, {
+      kind: "folders",
+      id: "save-1",
+      add: [folder.id],
+      remove: [],
+    });
+    /** Sent straight to the server, as another client could, with every argument that might ask for more. */
+    const request = {
+      operation: "folders.delete",
+      arguments: {
+        id: folder.id,
+        trashContainedSaves: true,
+        permanent: true,
+        purge: true,
+        deleteFiles: true,
+      },
+    };
+    const preview = await call("/preview", request);
+    const { data } = z
+      .object({ data: z.object({ token: z.string() }) })
+      .parse(await preview.json());
+    const run = await fetch(`${address}/api/v2/operations/run`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${SERVER_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...request, token: data.token }),
+    });
+    expect(run.status).toBe(200);
+
+    /** The most it does is Trash, and the Save comes back from there. */
+    const trashed = await client.save("save-1");
+    expect(trashed.deletedAt).toEqual(expect.any(Number));
+    await client.edit(libraryId, { kind: "restore", id: "save-1" });
+    expect((await client.save("save-1")).deletedAt).toBeNull();
+    expect((await client.list(0)).saves.map((save) => save.id)).toContain(
+      "save-1",
+    );
+  });
+
+  it("changes no folder for a wrong token or another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const folder = await client.createFolder(libraryId, "Keep");
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    for (const change of [
+      { kind: "folder.rename", id: folder.id, name: "Taken" },
+      { kind: "folder.delete", id: folder.id },
+    ] as const) {
+      await expect(stranger.organize(libraryId, change)).rejects.toMatchObject({
+        kind: "token",
+      });
+      await expect(
+        client.organize("another-library", change),
+      ).rejects.toMatchObject({ code: "library_mismatch" });
+    }
+    expect((await client.folders()).map((entry) => entry.name)).toContain(
+      "Keep",
+    );
+    await expect(
+      client.organize(libraryId, {
+        kind: "folder.rename",
+        id: "no-such-folder",
+        name: "Ghost",
+      }),
+    ).rejects.toThrow("Folder not found.");
+  });
+
   it("makes no folder for a wrong token or another Library", async () => {
     const before = await folderCount();
     const stranger = createRemoteLibraryClient({ address, token: "wrong" });
@@ -511,7 +1006,10 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
       "settings.setPrefs",
       "library.switchTo",
       "conversion.compressVideos",
-      "folders.delete",
+      "folders.createBatch",
+      "savedViews.update",
+      "savedViews.renameBatch",
+      "tags.update",
     ]) {
       for (const path of ["/preview", "/run"]) {
         const response = await call(path, { operation, arguments: {} });
@@ -542,7 +1040,7 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     registerPondOperations({ operations: [], libraryId: () => "" });
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     await expect(client.createFolder("any", "Slip")).rejects.toThrow(
-      "This server can't create folders. Update Pond on the server.",
+      "This server can't make that change. Update Pond on the server.",
     );
     registerServerOperations();
   });
@@ -555,6 +1053,258 @@ function reply(status: number, body: string): typeof fetch {
       headers: { "content-type": "application/json" },
     });
 }
+
+/** A Save as the server lists it. */
+function listed(id: string, extra: Partial<ApiSave> = {}): ApiSave {
+  return {
+    id,
+    libraryId: "lib-1",
+    source: "web",
+    url: `https://example.com/${id}`,
+    title: id,
+    description: null,
+    author: null,
+    siteName: null,
+    tags: [],
+    folderIds: [],
+    note: null,
+    rating: null,
+    favorite: false,
+    kind: "link",
+    status: "complete",
+    savedAt: 1_700_000_000_000,
+    publishedAt: null,
+    deletedAt: null,
+    media: { files: 0, width: null, height: null, duration: null, bytes: null },
+    thumbnail: false,
+    text: { caption: false, ocr: false, transcript: false },
+    ...extra,
+  };
+}
+
+interface Asked {
+  path: string;
+  body: Record<string, JsonValue>;
+}
+
+const AskedBody = z.record(z.string(), z.json());
+
+/** A tag filter, as a Smart Folder or a group holds it. */
+function tagRule(value: string) {
+  return {
+    combinator: "and",
+    rules: [{ field: "tags", operator: "some", value: [value] }],
+  };
+}
+
+/**
+ * A server whose every answer comes from `answer`, keeping what it was asked in `asked`.
+ * A request `fails` picks is answered as a server error.
+ */
+function scripted(
+  asked: Array<Asked>,
+  answer: (request: Asked) => JsonValue,
+  fails: (request: Asked) => boolean = () => false,
+  meta: JsonValue = {},
+): typeof fetch {
+  return async (input, init) => {
+    const request = {
+      path: new URL(String(input)).pathname.replace("/api/v2", ""),
+      body: AskedBody.parse(JSON.parse(String(init?.body ?? "{}"))),
+    };
+    asked.push(request);
+    return fails(request)
+      ? new Response(
+          JSON.stringify({
+            status: "error",
+            error: { code: "internal_error", message: "Unknown operator" },
+          }),
+          { status: 500, headers: { "content-type": "application/json" } },
+        )
+      : new Response(
+          JSON.stringify({ status: "success", data: answer(request), meta }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+  };
+}
+
+describe("remote Library client lists", () => {
+  it("asks for one page of a folder and says when there are more Saves", async () => {
+    const full = Array.from({ length: REMOTE_BROWSE_LIMIT }, (_, index) =>
+      listed(`save-${index}`, { folderIds: ["folder-1"] }),
+    );
+    const asked: Array<Asked> = [];
+    const fetcher = scripted(asked, () => full, undefined, {
+      folderId: "folder-1",
+    });
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    const page = await client.browse("lib-1", {
+      kind: "folder",
+      id: "folder-1",
+    });
+    expect(page.saves).toHaveLength(REMOTE_BROWSE_LIMIT);
+    expect(page.hasMore).toBe(true);
+    expect(asked).toEqual([
+      {
+        path: "/saves/get",
+        body: {
+          libraryId: "lib-1",
+          limit: REMOTE_BROWSE_LIMIT,
+          folderId: "folder-1",
+        },
+      },
+    ]);
+  });
+
+  it("isn't fooled by an older server whose first page happens to sit in the folder", async () => {
+    const full = Array.from({ length: REMOTE_BROWSE_LIMIT }, (_, index) =>
+      listed(`save-${index}`, { folderIds: ["folder-1"] }),
+    );
+    const asked: Array<Asked> = [];
+    /** It ignores the filter, so nothing in its answer names the folder. */
+    const fetcher = scripted(asked, ({ path }) =>
+      path === "/saves/get"
+        ? full
+        : {
+            ids: ["save-0"],
+            saves: [listed("save-0", { folderIds: ["folder-1"] })],
+            total: 1,
+            nextCursor: null,
+            libraryId: "lib-1",
+            revision: 1,
+          },
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    const page = await client.browse("lib-1", {
+      kind: "folder",
+      id: "folder-1",
+    });
+    expect(asked.map((request) => request.path)).toEqual([
+      "/saves/get",
+      "/library/query",
+    ]);
+    expect(page.saves.map((save) => save.id)).toEqual(["save-0"]);
+    expect(page.hasMore).toBe(false);
+  });
+
+  it("asks an older server, which lists every Save, the way it understands", async () => {
+    const asked: Array<Asked> = [];
+    const fetcher = scripted(asked, ({ path }) =>
+      path === "/saves/get"
+        ? [listed("save-1", { tags: ["coast"] }), listed("save-2")]
+        : {
+            ids: ["save-1"],
+            saves: [listed("save-1", { tags: ["coast"] })],
+            total: 1,
+            nextCursor: null,
+            libraryId: "lib-1",
+            revision: 1,
+          },
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    const page = await client.browse("lib-1", { kind: "tag", name: "coast" });
+    expect(page.saves.map((save) => save.id)).toEqual(["save-1"]);
+    expect(asked.map((request) => request.path)).toEqual([
+      "/saves/get",
+      "/library/query",
+    ]);
+    expect(asked[1]?.body.scope).toEqual({ tag: "coast" });
+  });
+
+  it("narrows a Smart Folder by every group it sits in, and says when it holds more than a page", async () => {
+    const view = (id: string, kind: string, parentId: string | null) => ({
+      id,
+      name: id,
+      kind,
+      parentId,
+      query: tagRule(id),
+      sortKey: "savedAt",
+      sortDir: "desc",
+    });
+    const asked: Array<Asked> = [];
+    const fetcher = scripted(asked, ({ path }) =>
+      path === "/library/views"
+        ? [
+            view("outer", "group", null),
+            view("inner", "group", "outer"),
+            view("leaf", "smart_folder", "inner"),
+            view("other", "smart_folder", null),
+          ]
+        : {
+            ids: ["save-1"],
+            saves: [listed("save-1")],
+            total: 900,
+            nextCursor: { value: 1, id: "save-1", libraryId: "lib-1" },
+            libraryId: "lib-1",
+            revision: 1,
+          },
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    /** Groups aren't offered as Smart Folders. */
+    expect((await client.views()).map((entry) => entry.id)).toEqual([
+      "leaf",
+      "other",
+    ]);
+
+    const page = await client.browse("lib-1", { kind: "view", id: "leaf" });
+    expect(page.hasMore).toBe(true);
+    const query = asked.at(-1);
+    expect(query?.path).toBe("/library/query");
+    expect(query?.body).toMatchObject({
+      libraryId: "lib-1",
+      include: ["saves"],
+      limit: REMOTE_BROWSE_LIMIT,
+      sortKey: "savedAt",
+      sortDir: "desc",
+      query: {
+        combinator: "and",
+        rules: [tagRule("leaf"), tagRule("inner"), tagRule("outer")],
+      },
+    });
+  });
+
+  it("says a Smart Folder the server can't run can't be opened here", async () => {
+    const fetcher = scripted(
+      [],
+      () => [
+        {
+          id: "odd",
+          name: "Odd",
+          kind: "smart_folder",
+          parentId: null,
+          query: { combinator: "and", rules: [] },
+          sortKey: "savedAt",
+          sortDir: "desc",
+        },
+      ],
+      ({ path }) => path === "/library/query",
+    );
+    const client = createRemoteLibraryClient({
+      address: "http://pond.example.com:41620",
+      token: SERVER_TOKEN,
+      fetch: fetcher,
+    });
+    await expect(
+      client.browse("lib-1", { kind: "view", id: "odd" }),
+    ).rejects.toThrow(REMOTE_VIEW_UNOPENABLE_ERROR);
+  });
+});
 
 describe("remote Library client responses", () => {
   it("passes on what the server's guard says to change", async () => {

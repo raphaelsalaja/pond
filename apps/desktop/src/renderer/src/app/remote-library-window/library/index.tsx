@@ -3,22 +3,59 @@ import { Button, Chip, Empty, Input } from "@pond/ui";
 import { messages } from "@shared/i18n";
 import {
   REMOTE_LIBRARY_MAX_PAGE,
+  REMOTE_BROWSE_LIMIT,
   REMOTE_LIBRARY_PAGE_SIZE,
 } from "@shared/remote-library-contracts";
 import type {
+  RemoteFolder,
   RemoteLibraryApi,
+  RemoteScope,
+  RemoteTag,
+  RemoteTagGroup,
+  RemoteView,
   RemoteSave,
   RemoteServer,
 } from "@shared/remote-library-contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Folders } from "../folders";
 import { Organize } from "../organize";
+import { sameScope } from "../sidebar";
+import { TagManager } from "../tags";
+import { SmartFolders } from "../views";
 import styles from "./styles.module.css";
 
 const searchText = messages("search");
 
 /** How often the window rereads the list while it is on screen. */
 const REFRESH_MS = 15_000;
+/** A Smart Folder's list is reread on every fourth refresh, once a minute, and when the window comes forward. */
+const SLOW_REFRESH_EVERY = 4;
+
+/** Said when what the list was narrowed to was removed on the server by someone else. */
+const LOST_SCOPE: Record<RemoteScope["kind"], string> = {
+  folder: "That folder is no longer on the server. Showing all Saves.",
+  tag: "That tag is no longer on the server. Showing all Saves.",
+  view: "That Smart Folder is no longer on the server. Showing all Saves.",
+};
+
+/** Whether a folder is `ancestor` or sits anywhere under it. */
+function isUnder(
+  folders: ReadonlyArray<RemoteFolder>,
+  id: string,
+  ancestor: string,
+) {
+  const seen = new Set<string>();
+  for (
+    let at: string | null = id;
+    at && !seen.has(at);
+    at = folders.find((folder) => folder.id === at)?.parentId ?? null
+  ) {
+    if (at === ancestor) return true;
+    seen.add(at);
+  }
+  return false;
+}
 
 interface RemoteLibraryProps {
   api: RemoteLibraryApi;
@@ -31,7 +68,13 @@ interface Listing {
   hasMore: boolean;
   /** The search these results answer, or null for the newest Saves. */
   query: string | null;
+  /** The folder, tag or Smart Folder these Saves are in, or null. */
+  scope: RemoteScope | null;
 }
+
+type View = Pick<Listing, "query" | "scope">;
+
+const NEWEST: View = { query: null, scope: null };
 
 const thumbnails = new Map<string, Promise<string | null>>();
 
@@ -113,6 +156,11 @@ function Card({
 
 const UNREAD_EDIT =
   "Saved on the server. Pond couldn't read it back, so this may be out of date.";
+
+/** Whether two lists hold the same names, in any order. */
+function sameNames(a: ReadonlyArray<string>, b: ReadonlyArray<string>) {
+  return a.length === b.length && a.every((name) => b.includes(name));
+}
 
 /** Tags typed together, separated by commas. */
 function tagsIn(draft: string): Array<string> {
@@ -233,6 +281,8 @@ function Tags({
 function Details({
   api,
   save,
+  folders,
+  onFolderCreated,
   onChange,
   onTrash,
 }: {
@@ -240,6 +290,8 @@ function Details({
   save: RemoteSave;
   onChange: (save: RemoteSave) => void;
   onTrash: (save: RemoteSave) => void;
+  folders: ReadonlyArray<RemoteFolder>;
+  onFolderCreated: (folder: RemoteFolder) => void;
 }) {
   const src = useThumbnail(api, save);
   const [text, setText] = useState<ApiSaveText | null>(null);
@@ -283,7 +335,14 @@ function Details({
         <p className={styles.text}>{save.description}</p>
       ) : null}
       <Tags api={api} save={save} onChange={onChange} />
-      <Organize api={api} save={save} onChange={onChange} onTrash={onTrash} />
+      <Organize
+        api={api}
+        save={save}
+        folders={folders}
+        onFolderCreated={onFolderCreated}
+        onChange={onChange}
+        onTrash={onTrash}
+      />
       {body ? (
         <section>
           <h3 className={styles.label}>Text</h3>
@@ -292,6 +351,18 @@ function Details({
       ) : null}
     </aside>
   );
+}
+
+function emptyTitle(listing: Listing) {
+  if (listing.scope) return "No Saves Here";
+  return listing.query ? "No Matches" : "No Saves Yet";
+}
+
+function emptyDescription(listing: Listing) {
+  if (listing.scope) return "Nothing in this Library is in here yet.";
+  return listing.query
+    ? "Nothing in this Library matches that search."
+    : "Paste a link above to save it to this Library.";
 }
 
 export function RemoteLibrary({
@@ -310,37 +381,196 @@ export function RemoteLibrary({
   /** The Save just moved to Trash, while the window still offers to bring it back. */
   const [trashed, setTrashed] = useState<RemoteSave | null>(null);
 
+  const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
+  /** Counts folder reads and changes, so an answer asked for before a newer one, or before a change here, is dropped. */
+  const folderReads = useRef(0);
+  const loadFolders = useCallback(async () => {
+    folderReads.current += 1;
+    const mine = folderReads.current;
+    const result = await api.folders();
+    if (!result.ok || mine !== folderReads.current) return null;
+    setFolders(result.folders);
+    return result.folders;
+  }, [api]);
+  useEffect(() => {
+    let active = true;
+    folderReads.current += 1;
+    const mine = folderReads.current;
+    void api.folders().then((result) => {
+      if (active && result.ok && mine === folderReads.current) {
+        setFolders(result.folders);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  const [tags, setTags] = useState<Array<RemoteTag>>([]);
+  const [groups, setGroups] = useState<Array<RemoteTagGroup>>([]);
+  /** Counts tag reads, so an answer asked for before a newer one is dropped. */
+  const tagReads = useRef(0);
+  const loadTags = useCallback(async () => {
+    tagReads.current += 1;
+    const mine = tagReads.current;
+    const result = await api.tags();
+    if (!result.ok || mine !== tagReads.current) return null;
+    setTags(result.tags);
+    setGroups(result.groups);
+    return result.tags;
+  }, [api]);
+  useEffect(() => {
+    let active = true;
+    tagReads.current += 1;
+    const mine = tagReads.current;
+    void api.tags().then((result) => {
+      if (!active || !result.ok || mine !== tagReads.current) return;
+      setTags(result.tags);
+      setGroups(result.groups);
+    });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  const [views, setViews] = useState<Array<RemoteView>>([]);
+  /** Counts Smart Folder reads, so an answer asked for before a newer one is dropped. */
+  const viewReads = useRef(0);
+  const loadViews = useCallback(async () => {
+    viewReads.current += 1;
+    const mine = viewReads.current;
+    const result = await api.views();
+    if (!result.ok || mine !== viewReads.current) return null;
+    setViews(result.views);
+    return result.views;
+  }, [api]);
+  useEffect(() => {
+    let active = true;
+    viewReads.current += 1;
+    const mine = viewReads.current;
+    void api.views().then((result) => {
+      if (active && result.ok && mine === viewReads.current) {
+        setViews(result.views);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  const fetchPage = useCallback(
+    (view: View, offset: number, limit?: number) => {
+      if (view.scope) return api.browse(view.scope);
+      return view.query ? api.search(view.query) : api.list(offset, limit);
+    },
+    [api],
+  );
+  const addFolder = useCallback((folder: RemoteFolder) => {
+    folderReads.current += 1;
+    setFolders((all) => [
+      ...all.filter((entry) => entry.id !== folder.id),
+      folder,
+    ]);
+  }, []);
+
   /** Counts changes this window made to the list, so an older refresh never replaces a newer edit. */
   const changes = useRef(0);
+  /** Counts changes to folders, tags and tag groups made here. */
+  const organized = useRef(0);
+  /**
+   * Saves read back by an edit that was sent before such a change finished. One may still carry
+   * a tag's old name, so it never replaces what the reload after the change showed.
+   */
+  const outdated = useRef(new WeakSet<RemoteSave>());
+  const editing = useMemo<RemoteLibraryApi>(() => {
+    const marked = async (sent: ReturnType<RemoteLibraryApi["edit"]>) => {
+      const before = organized.current;
+      const result = await sent;
+      if (result.ok && result.save && before !== organized.current) {
+        outdated.current.add(result.save);
+      }
+      return result;
+    };
+    return {
+      ...api,
+      editTags: (input) => marked(api.editTags(input)),
+      edit: (input) => marked(api.edit(input)),
+    };
+  }, [api]);
   const shown = useRef<Listing | null>(null);
   useEffect(() => {
     shown.current = listing;
   }, [listing]);
+  /** The folders as last read, to tell which ones sat under a folder that was just removed. */
+  const known = useRef<ReadonlyArray<RemoteFolder>>([]);
+  useEffect(() => {
+    known.current = folders;
+  }, [folders]);
+
+  /** Counts list requests, so an answer to an older one never replaces a newer list. */
+  const requests = useRef(0);
+  /** The list that couldn't be loaded, which Try Again asks for again. */
+  const [failed, setFailed] = useState<View | null>(null);
+
+  const apply = useCallback(
+    (
+      result: Awaited<ReturnType<RemoteLibraryApi["list"]>>,
+      view: View,
+      append: Listing | null,
+    ) => {
+      setLoading(false);
+      setError(result.ok ? null : result.error);
+      setFailed(result.ok ? null : view);
+      if (!result.ok) return;
+      changes.current += 1;
+      setListing({
+        saves: append ? [...append.saves, ...result.saves] : result.saves,
+        hasMore: result.hasMore,
+        query: view.query,
+        scope: view.scope,
+      });
+    },
+    [],
+  );
+
+  const load = useCallback(
+    async (view: View, append: Listing | null) => {
+      requests.current += 1;
+      const mine = requests.current;
+      setLoading(true);
+      const result = await fetchPage(view, append?.saves.length ?? 0);
+      /** A folder clicked after this one was asked for wins, however late this answer is. */
+      if (mine === requests.current) apply(result, view, append);
+    },
+    [apply, fetchPage],
+  );
 
   /** Rereads what is on screen when the window comes forward and every few seconds, to show edits made elsewhere. */
   useEffect(() => {
     let active = true;
     let busy = false;
-    const refresh = async () => {
+    let ticks = 0;
+    const refresh = async (everything: boolean) => {
       const current = shown.current;
+      if (busy || !current || current.saves.length > REMOTE_LIBRARY_MAX_PAGE) {
+        return;
+      }
+      /** A Smart Folder costs the server a query over up to 500 Saves each time, so it is read less often. */
+      if (current.scope?.kind === "view" && !everything) return;
+      busy = true;
+      const before = changes.current;
+      const asked = requests.current;
+      const result = await fetchPage(
+        current,
+        0,
+        Math.max(current.saves.length, REMOTE_LIBRARY_PAGE_SIZE),
+      );
+      busy = false;
       if (
-        busy ||
-        !current ||
-        document.visibilityState !== "visible" ||
-        current.saves.length > REMOTE_LIBRARY_MAX_PAGE
+        !active ||
+        !result.ok ||
+        before !== changes.current ||
+        asked !== requests.current
       ) {
         return;
       }
-      busy = true;
-      const before = changes.current;
-      const result = current.query
-        ? await api.search(current.query)
-        : await api.list(
-            0,
-            Math.max(current.saves.length, REMOTE_LIBRARY_PAGE_SIZE),
-          );
-      busy = false;
-      if (!active || !result.ok || before !== changes.current) return;
       if (JSON.stringify(result.saves) === JSON.stringify(current.saves)) {
         return;
       }
@@ -348,51 +578,104 @@ export function RemoteLibrary({
         saves: result.saves,
         hasMore: result.hasMore,
         query: current.query,
+        scope: current.scope,
       });
     };
-    const run = () => void refresh();
-    const timer = window.setInterval(run, REFRESH_MS);
-    window.addEventListener("focus", run);
-    document.addEventListener("visibilitychange", run);
+    /** A folder, tag or Smart Folder removed elsewhere can't be listed any more, so the list goes back to every Save and says why. */
+    const leaveLostScope = async () => {
+      const [folderList, tagList, viewList] = await Promise.all([
+        loadFolders(),
+        loadTags(),
+        loadViews(),
+      ]);
+      const scope = shown.current?.scope;
+      if (!active || !scope) return;
+      const lost =
+        scope.kind === "folder"
+          ? folderList && !folderList.some((entry) => entry.id === scope.id)
+          : scope.kind === "tag"
+            ? tagList && !tagList.some((entry) => entry.name === scope.name)
+            : viewList && !viewList.some((entry) => entry.id === scope.id);
+      if (!lost) return;
+      setSelectedId(null);
+      setSaveStatus(LOST_SCOPE[scope.kind]);
+      void load(NEWEST, null);
+    };
+    const run = (everything: boolean) => {
+      /** A hidden window asks the server for nothing. */
+      if (document.visibilityState !== "visible") return;
+      void refresh(everything);
+      void leaveLostScope();
+    };
+    const timer = window.setInterval(() => {
+      ticks += 1;
+      run(ticks % SLOW_REFRESH_EVERY === 0);
+    }, REFRESH_MS);
+    const comeForward = () => run(true);
+    window.addEventListener("focus", comeForward);
+    document.addEventListener("visibilitychange", comeForward);
     return () => {
       active = false;
       window.clearInterval(timer);
-      window.removeEventListener("focus", run);
-      document.removeEventListener("visibilitychange", run);
+      window.removeEventListener("focus", comeForward);
+      document.removeEventListener("visibilitychange", comeForward);
     };
-  }, [api]);
+  }, [fetchPage, load, loadFolders, loadTags, loadViews]);
 
-  const apply = useCallback(
-    (
-      result: Awaited<ReturnType<RemoteLibraryApi["list"]>>,
-      query: string | null,
-      append: Listing | null,
-    ) => {
-      setLoading(false);
-      setError(result.ok ? null : result.error);
-      if (!result.ok) return;
-      changes.current += 1;
-      setListing({
-        saves: append ? [...append.saves, ...result.saves] : result.saves,
-        hasMore: result.hasMore,
-        query,
-      });
-    },
-    [],
-  );
-
-  const load = async (query: string | null, append: Listing | null) => {
-    setLoading(true);
-    const result = query
-      ? await api.search(query)
-      : await api.list(append?.saves.length ?? 0);
-    apply(result, query, append);
+  /** Narrows the list to a folder, a tag or a Smart Folder, or back to every Save. */
+  const open = (scope: RemoteScope | null) => {
+    setSelectedId(null);
+    setSaveStatus(null);
+    setSearch("");
+    void load({ query: null, scope }, null);
   };
+
+  /** A folder, tag, tag group or Smart Folder changed on the server, so the sidebar and the Saves are read again. */
+  const reloadAfterChange = useCallback(
+    async (gone?: RemoteScope) => {
+      organized.current += 1;
+      requests.current += 1;
+      const mine = requests.current;
+      const current = shown.current;
+      const scope = current?.scope ?? null;
+      /** What was removed or renamed away can't be listed any more, and neither can a folder under a removed one. */
+      const left =
+        gone &&
+        (sameScope(scope, gone) ||
+          (gone.kind === "folder" &&
+            scope?.kind === "folder" &&
+            isUnder(known.current, scope.id, gone.id)));
+      const shownNow = left ? null : current;
+      const view: View =
+        shownNow && (shownNow.query || shownNow.scope)
+          ? { query: shownNow.query, scope: shownNow.scope }
+          : NEWEST;
+      await Promise.all([
+        loadFolders(),
+        loadTags(),
+        loadViews(),
+        (view === NEWEST
+          ? api.list(
+              0,
+              Math.min(
+                Math.max(shownNow?.saves.length ?? 0, REMOTE_LIBRARY_PAGE_SIZE),
+                REMOTE_LIBRARY_MAX_PAGE,
+              ),
+            )
+          : fetchPage(view, 0)
+        ).then((result) => {
+          if (mine === requests.current) apply(result, view, null);
+        }),
+      ]);
+    },
+    [api, apply, fetchPage, loadFolders, loadTags, loadViews],
+  );
 
   useEffect(() => {
     let active = true;
+    const asked = requests.current;
     void api.list(0).then((result) => {
-      if (active) apply(result, null, null);
+      if (active && asked === requests.current) apply(result, NEWEST, null);
     });
     return () => {
       active = false;
@@ -402,7 +685,7 @@ export function RemoteLibrary({
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSelectedId(null);
-    void load(search.trim() || null, null);
+    void load({ query: search.trim() || null, scope: null }, null);
   };
 
   const submitLink = async (event: FormEvent<HTMLFormElement>) => {
@@ -425,22 +708,38 @@ export function RemoteLibrary({
     );
     setSearch("");
     setSelectedId(result.id);
-    await load(null, null);
+    await load(NEWEST, null);
   };
 
-  const replaceSave = useCallback((changed: RemoteSave) => {
-    changes.current += 1;
-    setListing((current) =>
-      current
-        ? {
-            ...current,
-            saves: current.saves.map((save) =>
-              save.id === changed.id ? changed : save,
-            ),
-          }
-        : current,
-    );
-  }, []);
+  const replaceSave = useCallback(
+    (changed: RemoteSave) => {
+      changes.current += 1;
+      if (outdated.current.has(changed)) {
+        /** Its tags and folders may carry a name that is gone, so the server is read instead. */
+        void reloadAfterChange();
+        return;
+      }
+      const before = shown.current?.saves.find(
+        (save) => save.id === changed.id,
+      );
+      setListing((current) =>
+        current
+          ? {
+              ...current,
+              saves: current.saves.map((save) =>
+                save.id === changed.id ? changed : save,
+              ),
+            }
+          : current,
+      );
+      /** Only an edit to a Save's folders or tags changes what the sidebar counts. */
+      if (!before || !sameNames(before.folderIds, changed.folderIds)) {
+        void loadFolders();
+      }
+      if (!before || !sameNames(before.tags, changed.tags)) void loadTags();
+    },
+    [loadFolders, loadTags, reloadAfterChange],
+  );
 
   const removeTrashed = useCallback((gone: RemoteSave) => {
     setSelectedId(null);
@@ -470,10 +769,11 @@ export function RemoteLibrary({
       return;
     }
     setSelectedId(gone.id);
-    await load(listing?.query ?? null, null);
+    await load(listing ?? NEWEST, null);
   };
 
   const saves = listing?.saves ?? [];
+  const scope = listing?.scope ?? null;
   const selected = saves.find((save) => save.id === selectedId) ?? null;
   const host = new URL(server.address).host;
 
@@ -538,17 +838,51 @@ export function RemoteLibrary({
           </>
         ) : (
           (saveStatus ??
-          "Browse, search, save links and organize Saves here. Rename or delete folders, and manage tags and Smart Folders, in Pond on the server.")
+          "Browse, search, save links and organize Saves, folders, tags and Smart Folders here.")
         )}
       </div>
       <div className={styles.body}>
+        <div className={styles.sidebar}>
+          <Button
+            variant="bare"
+            className={styles.all}
+            aria-pressed={Boolean(listing && !listing.scope && !listing.query)}
+            onClick={() => open(null)}
+          >
+            All Saves
+          </Button>
+          <Folders
+            api={api}
+            folders={folders}
+            selected={scope}
+            onSelect={open}
+            onChanged={reloadAfterChange}
+          />
+          <SmartFolders
+            api={api}
+            views={views}
+            selected={scope}
+            onSelect={open}
+            onChanged={reloadAfterChange}
+          />
+          <TagManager
+            api={api}
+            tags={tags}
+            groups={groups}
+            selected={scope}
+            onSelect={open}
+            onChanged={reloadAfterChange}
+          />
+        </div>
         <div className={styles.list}>
           {error ? (
             <Empty.Root>
               <Empty.Title>Can&apos;t Load Saves</Empty.Title>
               <Empty.Description>{error}</Empty.Description>
               <Empty.Action>
-                <Button onClick={() => void load(listing?.query ?? null, null)}>
+                <Button
+                  onClick={() => void load(failed ?? listing ?? NEWEST, null)}
+                >
                   Try Again
                 </Button>
               </Empty.Action>
@@ -556,14 +890,8 @@ export function RemoteLibrary({
           ) : null}
           {!error && listing && saves.length === 0 ? (
             <Empty.Root>
-              <Empty.Title>
-                {listing.query ? "No Matches" : "No Saves Yet"}
-              </Empty.Title>
-              <Empty.Description>
-                {listing.query
-                  ? "Nothing in this Library matches that search."
-                  : "Paste a link above to save it to this Library."}
-              </Empty.Description>
+              <Empty.Title>{emptyTitle(listing)}</Empty.Title>
+              <Empty.Description>{emptyDescription(listing)}</Empty.Description>
             </Empty.Root>
           ) : null}
           {saves.length > 0 ? (
@@ -579,13 +907,18 @@ export function RemoteLibrary({
               ))}
             </ul>
           ) : null}
-          {listing?.hasMore && !error ? (
+          {listing?.hasMore && listing.scope && !error ? (
+            <p className={styles.limit}>
+              Showing the first {REMOTE_BROWSE_LIMIT} Saves.
+            </p>
+          ) : null}
+          {listing?.hasMore && !listing.scope && !error ? (
             <div className={styles.more}>
               <Button
                 variant="secondary"
                 loading={loading}
                 disabled={loading}
-                onClick={() => void load(null, listing)}
+                onClick={() => void load(NEWEST, listing)}
               >
                 Load More
               </Button>
@@ -595,8 +928,10 @@ export function RemoteLibrary({
         {selected ? (
           <Details
             key={selected.id}
-            api={api}
+            api={editing}
             save={selected}
+            folders={folders}
+            onFolderCreated={addFolder}
             onChange={replaceSave}
             onTrash={removeTrashed}
           />

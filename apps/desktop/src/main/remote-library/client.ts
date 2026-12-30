@@ -8,19 +8,35 @@ import {
   ApiJsonSchema,
   ApiLibraryInfoSchema,
   ApiSaveSchema,
+  ApiQueryPageSchema,
   ApiSaveTextSchema,
+  ApiTagSchema,
+  ApiViewSchema,
   ApiSearchResultSchema,
   apiSuccessSchema,
 } from "@pond/schema/api";
-import type { ApiSaveText, ApiThumbnailSize } from "@pond/schema/api";
+import type {
+  ApiLibraryQueryRequest,
+  ApiSaveText,
+  ApiThumbnailSize,
+  ApiView,
+} from "@pond/schema/api";
 import type { JsonValue } from "@pond/schema/json";
+import { labelKey, tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
 import {
+  REMOTE_BROWSE_LIMIT,
   REMOTE_LIBRARY_PAGE_SIZE,
   REMOTE_SERVER_DEFAULT_PORT,
+  REMOTE_TAG_NAME_ERROR,
+  REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteEdit,
+  RemoteOrganize,
+  RemoteScope,
+  RemoteTag,
+  RemoteTagGroup,
   RemoteFolder,
   RemoteSave,
   RemoteSavesPage,
@@ -98,7 +114,20 @@ export interface RemoteThumbnail {
 }
 
 const SaveListSchema = z.array(ApiSaveSchema);
+/** What a narrowed Save list says it was narrowed to. */
+const NarrowedListSchema = z.object({
+  folderId: z.string().optional(),
+  tag: z.string().optional(),
+});
 const FolderListSchema = z.array(ApiFolderSchema);
+const TagListSchema = z.array(ApiTagSchema);
+const ViewListSchema = z.array(ApiViewSchema);
+const TagGroupListSchema = z.array(
+  z.object({ name: z.string(), tagNames: z.array(z.string()) }),
+);
+
+/** What the server's tag operations answer with: how many Saves and tags they changed. */
+const AffectedSchema = z.object({ affected: z.number() });
 
 /** What the server's preview of an operation answers with. */
 const OperationPreviewSchema = z.object({
@@ -108,6 +137,128 @@ const OperationPreviewSchema = z.object({
 
 /** The folder `folders.create` returns, which has no count yet. */
 const CreatedFolderSchema = ApiFolderSchema.omit({ count: true });
+
+/** One of the server's organizing operations and what to run it with. */
+interface OperationRequest {
+  operation: string;
+  arguments: Record<string, JsonValue>;
+}
+
+/** The server operation and arguments for a change to the Library's folders, tags or tag groups. */
+function organizeRequest(change: RemoteOrganize): OperationRequest {
+  switch (change.kind) {
+    case "folder.create":
+      return {
+        operation: "folders.create",
+        arguments: {
+          name: change.name,
+          parentId: change.parentId,
+          color: null,
+        },
+      };
+    case "folder.rename":
+      return {
+        operation: "folders.rename",
+        arguments: { id: change.id, name: change.name },
+      };
+    case "folder.delete":
+      return {
+        operation: "folders.delete",
+        /** The window has no way to bring a folder's Saves back from Trash, so it never sends them there. */
+        arguments: { id: change.id, trashContainedSaves: false },
+      };
+    case "tag.rename":
+      return {
+        operation: "tags.rename",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "tag.merge":
+      return {
+        operation: "tags.merge",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "tag.delete":
+      return { operation: "tags.delete", arguments: { name: change.name } };
+    case "group.create":
+      return {
+        operation: "tagGroups.create",
+        arguments: { name: change.name, color: null },
+      };
+    case "group.rename":
+      return {
+        operation: "tagGroups.rename",
+        arguments: { from: change.from, to: change.to },
+      };
+    case "group.delete":
+      return {
+        operation: "tagGroups.delete",
+        arguments: { name: change.name },
+      };
+    case "group.add":
+      return {
+        operation: "tagGroups.addTags",
+        arguments: { tags: [change.tag], group: change.group },
+      };
+    case "group.remove":
+      return {
+        operation: "tagGroups.removeTag",
+        arguments: { tag: change.tag, group: change.group },
+      };
+    case "view.create":
+      return {
+        operation: "savedViews.create",
+        arguments: {
+          name: change.name,
+          kind: "smart_folder",
+          query: {
+            combinator: "and",
+            rules: [
+              change.from.kind === "folder"
+                ? { field: "folder", operator: "some", value: [change.from.id] }
+                : {
+                    field: "tags",
+                    operator: "some",
+                    value: [change.from.name],
+                  },
+            ],
+          },
+        },
+      };
+    case "view.rename":
+      return {
+        operation: "savedViews.rename",
+        arguments: { id: change.id, name: change.name },
+      };
+    case "view.delete":
+      return { operation: "savedViews.delete", arguments: { id: change.id } };
+  }
+}
+
+/** A change the client won't send, with the reason for the dialog. */
+function refuse(message: string) {
+  return new RemoteLibraryError(message, "response");
+}
+
+/** A server from before it offered an operation says so in words the person can act on. */
+async function withUpdateHint<Result>(
+  request: () => Promise<Result>,
+): Promise<Result> {
+  try {
+    return await request();
+  } catch (error) {
+    if (
+      error instanceof RemoteLibraryError &&
+      error.code === "operation_not_found"
+    ) {
+      throw new RemoteLibraryError(
+        "This server can't make that change. Update Pond on the server.",
+        "response",
+        error.code,
+      );
+    }
+    throw error;
+  }
+}
 
 /** The route and body for an edit; the server checks the body against its own schema. */
 function editRequest(libraryId: string, edit: RemoteEdit) {
@@ -355,7 +506,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
    */
   async function operate<Schema extends z.ZodType>(
     libraryId: string,
-    request: { operation: string; arguments: Record<string, JsonValue> },
+    request: OperationRequest,
     schema: Schema,
   ) {
     const preview = await json("/operations/preview", OperationPreviewSchema, {
@@ -376,28 +527,67 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     return data;
   }
 
-  /** Creates a folder at the top level of the Library the window connected to. */
-  async function createFolder(
-    libraryId: string,
-    name: string,
-  ): Promise<RemoteFolder> {
-    try {
-      const created = await operate(
-        libraryId,
-        {
-          operation: "folders.create",
-          arguments: { name, parentId: null, color: null },
-        },
-        CreatedFolderSchema,
+  /** Smart Folders and the groups that hold them. */
+  async function allViews(): Promise<Array<ApiView>> {
+    const { data } = await json("/library/views", ViewListSchema);
+    return data;
+  }
+
+  async function views(): Promise<Array<ApiView>> {
+    return (await allViews()).filter((view) => view.kind !== "group");
+  }
+
+  /** A Smart Folder inside a group also answers to the group's filter, as in the Library window. */
+  async function viewRequest(
+    id: string,
+  ): Promise<Partial<ApiLibraryQueryRequest>> {
+    const all = await allViews();
+    const view = all.find((entry) => entry.id === id);
+    if (!view) {
+      throw new RemoteLibraryError(
+        "That Smart Folder is no longer on the server.",
+        "response",
       );
-      return { ...created, count: 0 };
+    }
+    const queries: Array<ApiView["query"]> = [];
+    const seen = new Set<string>();
+    for (
+      let entry: ApiView | undefined = view;
+      entry && !seen.has(entry.id);
+      entry = all.find((other) => other.id === entry?.parentId)
+    ) {
+      seen.add(entry.id);
+      queries.push(entry.query);
+    }
+    return {
+      query: { combinator: "and", rules: queries },
+      sortKey: view.sortKey,
+      sortDir: view.sortDir,
+    };
+  }
+
+  /**
+   * Runs a Library query. A Smart Folder the server stores but can't run, such as one with a filter
+   * this version doesn't know, is said to be that, not shown as a server error.
+   */
+  async function queried(
+    scope: RemoteScope,
+    body: Partial<ApiLibraryQueryRequest>,
+  ) {
+    try {
+      return await json("/library/query", ApiQueryPageSchema, {
+        method: "POST",
+        body,
+      });
     } catch (error) {
       if (
+        scope.kind === "view" &&
         error instanceof RemoteLibraryError &&
-        error.code === "operation_not_found"
+        error.kind === "response" &&
+        error.code !== "library_mismatch"
       ) {
         throw new RemoteLibraryError(
-          "This server can't create folders. Update Pond on the server.",
+          REMOTE_VIEW_UNOPENABLE_ERROR,
           "response",
           error.code,
         );
@@ -406,8 +596,168 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     }
   }
 
+  /** The Saves in a folder, with a tag or in a Smart Folder, refused if the server now serves another Library. */
+  async function browse(
+    libraryId: string,
+    scope: RemoteScope,
+  ): Promise<RemoteSavesPage> {
+    if (scope.kind !== "view") {
+      /** The list route counts what the sidebar counts: Saves of any status, still fetching or failed included. */
+      const { data: listed, meta } = await json("/saves/get", SaveListSchema, {
+        method: "POST",
+        body: {
+          libraryId,
+          limit: REMOTE_BROWSE_LIMIT,
+          ...(scope.kind === "folder"
+            ? { folderId: scope.id }
+            : { tag: scope.name }),
+        },
+      });
+      /**
+       * A server that narrowed the list names the folder or tag in its answer. Looking at the
+       * Saves instead could be fooled: an older server's first page may happen to sit in the folder.
+       */
+      const narrowedTo = NarrowedListSchema.safeParse(meta);
+      const took =
+        narrowedTo.success &&
+        (scope.kind === "folder"
+          ? narrowedTo.data.folderId === scope.id
+          : narrowedTo.data.tag === scope.name);
+      if (took) {
+        return {
+          saves: listed,
+          hasMore: listed.length === REMOTE_BROWSE_LIMIT,
+        };
+      }
+      /** A server from before the list took a folder or a tag answers with every Save, so it is asked the older way. */
+    }
+    const narrowed: Partial<ApiLibraryQueryRequest> =
+      scope.kind === "view"
+        ? await viewRequest(scope.id)
+        : {
+            scope:
+              scope.kind === "folder"
+                ? { folderIds: [scope.id] }
+                : { tag: scope.name },
+          };
+    const { data } = await queried(scope, {
+      ...narrowed,
+      libraryId,
+      include: ["saves"],
+      limit: REMOTE_BROWSE_LIMIT,
+    });
+    if (data.libraryId !== libraryId) {
+      throw new RemoteLibraryError(
+        "The server now serves a different Library.",
+        "response",
+        "library_mismatch",
+      );
+    }
+    return { saves: data.saves ?? [], hasMore: data.nextCursor !== null };
+  }
+
+  async function tags(): Promise<Array<RemoteTag>> {
+    const { data } = await json("/library/tags", TagListSchema);
+    return data;
+  }
+
+  /** A server from before it offered tag groups has none to show. */
+  async function tagGroups(libraryId: string): Promise<Array<RemoteTagGroup>> {
+    try {
+      return await operate(
+        libraryId,
+        { operation: "tagGroups.list", arguments: {} },
+        TagGroupListSchema,
+      );
+    } catch (error) {
+      if (
+        error instanceof RemoteLibraryError &&
+        error.code === "operation_not_found"
+      ) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Refuses a change the server would quietly turn into another one. The server merges on a rename
+   * to a name in use, renames on a merge into a tag that doesn't exist, and answers a second
+   * group of the same name as if it made one.
+   */
+  async function refuseSurprise(
+    libraryId: string,
+    change: RemoteOrganize,
+  ): Promise<void> {
+    if (change.kind === "group.create") {
+      const wanted = change.name.toLowerCase();
+      const groups = await tagGroups(libraryId);
+      if (groups.some((group) => group.name.trim().toLowerCase() === wanted)) {
+        throw refuse("A tag group with that name already exists.");
+      }
+      return;
+    }
+    if (change.kind !== "tag.rename" && change.kind !== "tag.merge") return;
+    const target = labelKey(change.to);
+    if (!target) throw refuse(REMOTE_TAG_NAME_ERROR);
+    const sources = new Set(
+      (change.kind === "tag.merge" ? change.from : [change.from]).map(tagKey),
+    );
+    const taken = (await tags()).some((tag) => tagKey(tag.name) === target);
+    if (change.kind === "tag.merge") {
+      if (sources.has(target)) {
+        throw refuse("Choose a different tag to merge into.");
+      }
+      if (!taken)
+        throw refuse("No tag has that name. Choose one from the list.");
+      return;
+    }
+    if (taken && !sources.has(target)) {
+      throw refuse("A tag with that name already exists. Merge them instead.");
+    }
+  }
+
+  /**
+   * Changes a folder, tag or tag group in the Library the window connected to.
+   * `affected` is how many records the server says it changed, when it says.
+   */
+  async function organize(
+    libraryId: string,
+    change: RemoteOrganize,
+  ): Promise<{ affected: number | null }> {
+    await refuseSurprise(libraryId, change);
+    const answer = await withUpdateHint(() =>
+      operate(libraryId, organizeRequest(change), ApiJsonSchema),
+    );
+    const counted = AffectedSchema.safeParse(answer);
+    return { affected: counted.success ? counted.data.affected : null };
+  }
+
+  /** Creates a folder at the top level of the Library the window connected to. */
+  async function createFolder(
+    libraryId: string,
+    name: string,
+  ): Promise<RemoteFolder> {
+    const created = await withUpdateHint(() =>
+      operate(
+        libraryId,
+        {
+          operation: "folders.create",
+          arguments: { name, parentId: null, color: null },
+        },
+        CreatedFolderSchema,
+      ),
+    );
+    return { ...created, count: 0 };
+  }
+
   return {
     createFolder,
+    organize,
+    tags,
+    tagGroups,
+    browse,
+    views,
     info,
     list,
     search,
