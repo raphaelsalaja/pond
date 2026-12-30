@@ -66,6 +66,8 @@ export function fakeApi() {
   ];
   const groupList: Array<RemoteTagGroup> = [];
   const viewList: Array<FakeView> = [];
+  /** Kinds of change the server refuses once, the next time each is sent. */
+  const refusing = new Set<string>();
   const folderList: Array<RemoteFolder> = [
     { id: "folder-1", name: "Coast", parentId: null, color: null, count: 0 },
   ];
@@ -334,6 +336,9 @@ export function fakeApi() {
     },
     async organize(input) {
       calls.push(JSON.stringify(input));
+      if (refusing.delete(input.kind)) {
+        return { ok: false, error: "The server didn't answer." };
+      }
       if (input.kind === "view.create") {
         viewList.push({
           id: `view-${viewList.length + 1}`,
@@ -388,6 +393,57 @@ export function fakeApi() {
       }
       if (input.kind === "tag.delete") {
         return { ok: true, affected: retag(input.name, null) };
+      }
+      if (input.kind === "tag.create") {
+        /** The main process refuses a name a tag already has; the server stores the name stripped. */
+        const name = normalizeLabelName(input.name);
+        if (!name) return { ok: false, error: "Enter a tag name." };
+        if (
+          tagList.some(
+            (entry) => entry.name.toLowerCase() === name.toLowerCase(),
+          )
+        ) {
+          return { ok: false, error: "A tag with that name already exists." };
+        }
+        tagList.push({ name, count: 0, starred: false });
+        return { ok: true, affected: null };
+      }
+      if (input.kind === "tag.toGroup") {
+        /** The main process refuses both of these before the server is asked. */
+        if (!tagList.some((entry) => entry.name === input.name)) {
+          return {
+            ok: false,
+            error: "No tag has that name. Choose one from the list.",
+          };
+        }
+        if (
+          groupList.some(
+            (entry) => entry.name.toLowerCase() === input.name.toLowerCase(),
+          )
+        ) {
+          return {
+            ok: false,
+            error: "A tag group with that name already exists.",
+          };
+        }
+        groupList.push({ name: input.name, tagNames: [] });
+        retag(input.name, null);
+        return { ok: true, affected: null };
+      }
+      if (input.kind === "group.merge") {
+        const from = groupList.find((entry) => entry.name === input.from);
+        const to = groupList.find((entry) => entry.name === input.to);
+        if (!from || !to) return { ok: false, error: "Tag group not found." };
+        if (from === to) {
+          return {
+            ok: false,
+            error: "Choose a different tag group to merge into.",
+          };
+        }
+        const added = from.tagNames.filter((tag) => !to.tagNames.includes(tag));
+        to.tagNames.push(...added);
+        groupList.splice(groupList.indexOf(from), 1);
+        return { ok: true, affected: added.length };
       }
       if (input.kind === "group.create") {
         if (
@@ -533,6 +589,7 @@ export function fakeApi() {
   return {
     api,
     calls,
+    refusing,
     hold,
     holdList,
     holdFolders,

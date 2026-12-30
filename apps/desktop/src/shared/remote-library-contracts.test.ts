@@ -64,6 +64,16 @@ describe("a change the Remote Library window sends", () => {
     expect(parsed).toEqual({ kind: "folder.delete", id: "folder-1" });
   });
 
+  it("takes a new tag, a tag to convert and two groups to merge", () => {
+    expect(accepts({ kind: "tag.create", name: "tide" })).toBe(true);
+    expect(accepts({ kind: "tag.toGroup", name: "tide" })).toBe(true);
+    expect(accepts({ kind: "group.merge", from: "Places", to: "Coasts" })).toBe(
+      true,
+    );
+    expect(accepts({ kind: "group.merge", from: "Places" })).toBe(false);
+    expect(accepts({ kind: "tag.create" })).toBe(false);
+  });
+
   it("refuses empty and over-long tag and group names", () => {
     const long = "a".repeat(201);
     for (const name of ["", "   ", long]) {
@@ -75,6 +85,14 @@ describe("a change the Remote Library window sends", () => {
       );
       expect(accepts({ kind: "tag.delete", name })).toBe(false);
       expect(accepts({ kind: "group.create", name })).toBe(false);
+      expect(accepts({ kind: "tag.create", name })).toBe(false);
+      expect(accepts({ kind: "tag.toGroup", name })).toBe(false);
+      expect(accepts({ kind: "group.merge", from: name, to: "Places" })).toBe(
+        false,
+      );
+      expect(accepts({ kind: "group.merge", from: "Places", to: name })).toBe(
+        false,
+      );
       expect(accepts({ kind: "group.rename", from: "Places", to: name })).toBe(
         false,
       );

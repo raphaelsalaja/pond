@@ -209,10 +209,16 @@ export const RemoteOrganizeInputSchema = z.discriminatedUnion("kind", [
   }),
   /** Takes the tag off every Save. */
   z.object({ kind: z.literal("tag.delete"), name: TagName }),
+  /** Makes a tag that no Save has yet. */
+  z.object({ kind: z.literal("tag.create"), name: TagName }),
+  /** Makes a tag group with the tag's name and takes the tag off every Save. */
+  z.object({ kind: z.literal("tag.toGroup"), name: TagName }),
   z.object({ kind: z.literal("group.create"), name: TagName }),
   z.object({ kind: z.literal("group.rename"), from: TagName, to: TagName }),
   /** Removes the group and keeps its tags. */
   z.object({ kind: z.literal("group.delete"), name: TagName }),
+  /** Puts one group's tags in another and removes the first group. The tags stay. */
+  z.object({ kind: z.literal("group.merge"), from: TagName, to: TagName }),
   z.object({ kind: z.literal("group.add"), tag: TagName, group: TagName }),
   z.object({ kind: z.literal("group.remove"), tag: TagName, group: TagName }),
   /** A Smart Folder that holds every Save in a folder or with a tag. */

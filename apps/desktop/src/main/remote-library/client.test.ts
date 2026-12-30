@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   REMOTE_BROWSE_LIMIT,
+  REMOTE_TAG_NAME_ERROR,
   REMOTE_PLACES,
   REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
@@ -611,6 +612,19 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
     };
   }
 
+  /** Runs first: the server answers `rate_limited`, not `unauthorized`, once the tests below have sent it ten wrong tokens. */
+  it("answers no operation without the server token", async () => {
+    expect((await answer(await call("", undefined, null))).status).toBe(401);
+    for (const path of ["/preview", "/run"]) {
+      const response = await call(
+        path,
+        { operation: "folders.create", arguments: { name: "Slip" } },
+        null,
+      );
+      expect((await answer(response)).error?.code).toBe("unauthorized");
+    }
+  });
+
   it("creates a folder and files a Save in it", async () => {
     const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
     const { libraryId } = await client.info();
@@ -847,6 +861,104 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
       code: "library_mismatch",
     });
     expect(await names()).toEqual(["coast"]);
+  });
+
+  it("makes a tag no Save has, converts a tag to a group and merges groups", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const names = async () =>
+      (await client.tags()).map((tag) => tag.name).sort();
+    const before = await names();
+    const groupsBefore = await client.tagGroups(libraryId);
+    const tagsOnSave = (await client.save("save-1")).tags;
+
+    /** A new tag is listed with no Saves; a second of the same name is refused, not answered as made. */
+    await client.organize(libraryId, { kind: "tag.create", name: "tide" });
+    expect((await client.tags()).find((tag) => tag.name === "tide")).toEqual(
+      expect.objectContaining({ name: "tide", count: 0 }),
+    );
+    await expect(
+      client.organize(libraryId, { kind: "tag.create", name: "Tide" }),
+    ).rejects.toThrow("A tag with that name already exists.");
+    await expect(
+      client.organize(libraryId, { kind: "tag.create", name: "!!!" }),
+    ).rejects.toThrow(REMOTE_TAG_NAME_ERROR);
+
+    /** Converting makes a group of that name and takes the tag off its Saves. */
+    await client.editTags({
+      libraryId,
+      id: "save-1",
+      add: ["tide"],
+      remove: [],
+    });
+    await client.organize(libraryId, { kind: "tag.toGroup", name: "tide" });
+    expect(await names()).toEqual(before);
+    expect((await client.save("save-1")).tags).toEqual(tagsOnSave);
+    expect(
+      (await client.tagGroups(libraryId)).map((group) => group.name),
+    ).toContain("tide");
+    /** A name no tag has, or one a group already has, is refused before the server makes an empty group. */
+    await expect(
+      client.organize(libraryId, { kind: "tag.toGroup", name: "no-such-tag" }),
+    ).rejects.toThrow("No tag has that name. Choose one from the list.");
+    await client.organize(libraryId, { kind: "tag.create", name: "tide" });
+    await expect(
+      client.organize(libraryId, { kind: "tag.toGroup", name: "tide" }),
+    ).rejects.toThrow("A tag group with that name already exists.");
+    expect(await names()).toContain("tide");
+
+    /** Merging moves the tags across and removes the group merged from. */
+    await client.organize(libraryId, { kind: "group.create", name: "Shore" });
+    await client.organize(libraryId, {
+      kind: "group.add",
+      tag: "tide",
+      group: "Shore",
+    });
+    await client.organize(libraryId, {
+      kind: "group.merge",
+      from: "Shore",
+      to: "tide",
+    });
+    const merged = await client.tagGroups(libraryId);
+    expect(merged.map((group) => group.name)).not.toContain("Shore");
+    expect(merged.find((group) => group.name === "tide")?.tagNames).toEqual([
+      "tide",
+    ]);
+    await expect(
+      client.organize(libraryId, {
+        kind: "group.merge",
+        from: "tide",
+        to: "tide",
+      }),
+    ).rejects.toThrow("Choose a different tag group to merge into.");
+    await expect(
+      client.organize(libraryId, {
+        kind: "group.merge",
+        from: "tide",
+        to: "Shore",
+      }),
+    ).rejects.toThrow("Tag group not found.");
+
+    /** A wrong token or another Library changes nothing. */
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    await expect(
+      stranger.organize(libraryId, { kind: "tag.create", name: "intruder" }),
+    ).rejects.toMatchObject({ kind: "token" });
+    for (const change of [
+      { kind: "tag.create", name: "intruder" },
+      { kind: "tag.toGroup", name: "tide" },
+      { kind: "group.merge", from: "tide", to: "Shore" },
+    ] as const) {
+      await expect(
+        client.organize("another-library", change),
+      ).rejects.toMatchObject({ code: "library_mismatch" });
+    }
+    expect(await names()).not.toContain("intruder");
+
+    await client.organize(libraryId, { kind: "group.delete", name: "tide" });
+    await client.organize(libraryId, { kind: "tag.delete", name: "tide" });
+    expect(await names()).toEqual(before);
+    expect(await client.tagGroups(libraryId)).toEqual(groupsBefore);
   });
 
   it("lists a folder's and a tag's Saves whatever their status, as the sidebar counts them", async () => {
@@ -1325,18 +1437,6 @@ describe.skipIf(!nativeSqliteAvailable())("server operations", () => {
       client.createFolder("another-library", "Slip"),
     ).rejects.toMatchObject({ code: "library_mismatch" });
     expect(await folderCount()).toBe(before);
-  });
-
-  it("answers no operation without the server token", async () => {
-    expect((await answer(await call("", undefined, null))).status).toBe(401);
-    for (const path of ["/preview", "/run"]) {
-      const response = await call(
-        path,
-        { operation: "folders.create", arguments: { name: "Slip" } },
-        null,
-      );
-      expect((await answer(response)).error?.code).toBe("unauthorized");
-    }
   });
 
   it("offers only the operations the server names", async () => {

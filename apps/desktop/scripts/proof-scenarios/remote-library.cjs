@@ -273,10 +273,77 @@ exports.run = async (ctx) => {
     10_000,
     on,
   );
+  /** A tag goes into a group picked from the groups that exist. */
+  const menuHas = (item) => () =>
+    ctx.eval(
+      `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === ${JSON.stringify(item)})`,
+      on,
+    );
+  const pickOpen = (item) =>
+    ctx.eval(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === ${JSON.stringify(item)}).click()`,
+      on,
+    );
   await pick("Actions for tag reference", "Add to Group");
-  await reply("Sources", "Add");
+  await ctx.waitFor(menuHas("Sources"), 10_000);
+  await ctx.wait(400);
+  await ctx.shot("07-add-to-group", on);
+  await pickOpen("Sources");
   await ctx.waitFor(
     async () => (await sidebar("Tag Groups")) === "Sources1|reference1",
+    10_000,
+  );
+  /** A tag no Save has yet, made from the sidebar. */
+  await ctx.eval(
+    `[...document.querySelectorAll('nav[aria-label="Tags"] button')].find((entry) => entry.textContent.trim() === "New Tag").click()`,
+    on,
+  );
+  await reply("to sort", "Create");
+  await ctx.waitFor('button[aria-label="Actions for tag to sort"]', 10_000, on);
+  /** Converting a tag to a group asks first: it takes the tag off its Saves. */
+  await pick("Actions for tag to sort", "Convert to Group");
+  await ctx.waitFor('[role="alertdialog"]', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("07-convert-to-group", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Convert").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    'button[aria-label="Actions for group to sort"]',
+    10_000,
+    on,
+  );
+  /** Merging a group into another asks first, then moves its tags across. */
+  await pick("Actions for tag harbour", "Add to Group");
+  await ctx.waitFor(menuHas("to sort"), 10_000);
+  await pickOpen("to sort");
+  await ctx.waitFor(
+    'button[aria-label="Actions for harbour in to sort"]',
+    10_000,
+    on,
+  );
+  await pick("Actions for group to sort", "Merge Into");
+  await ctx.waitFor(menuHas("Sources"), 10_000);
+  await pickOpen("Sources");
+  await ctx.waitFor('[role="alertdialog"]', 10_000, on);
+  await ctx.wait(400);
+  await ctx.shot("07-merge-groups", on);
+  await ctx.eval(
+    `[...document.querySelectorAll('[role="alertdialog"] button')].find((entry) => entry.textContent.trim() === "Merge").click()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () =>
+      (await sidebar("Tag Groups")) === "Sources2|reference1|harbour0",
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(
+        `!document.querySelector('[role="alertdialog"]:not([data-closed])')`,
+        on,
+      ),
     10_000,
   );
   await ctx.wait(400);
