@@ -59,13 +59,76 @@ export async function getGlobalDb(): Promise<Db> {
 export async function getDb(): Promise<Db> {
   const guest = guestLibrary.getStore();
   if (guest) return guest.db;
-  if (primary) return primary.db;
+  if (host === "app") reportUnplacedRead();
+  return shownDb();
+}
+
+/** The index of the Library this process shows, opened first if need be. */
+function shownDb(): Promise<Db> {
+  if (primary) return Promise.resolve(primary.db);
   if (pondDbInflight) return pondDbInflight;
 
   pondDbInflight = labelWork("library:open", openPondDb).finally(() => {
     pondDbInflight = null;
   });
   return pondDbInflight;
+}
+
+/** Each place in the app that read the index with no Library of its own, by where it was called from. */
+const unplacedReads = new Map<string, number>();
+/** Finding the caller costs a stack, so the app stops looking after this many reads. */
+const UNPLACED_READ_LOOKUPS = 1000;
+let unplacedReadLookups = 0;
+
+/**
+ * The app runs its work inside a Library: a window's call, a request, a scheduled job and
+ * a Library's background work each enter one. A read from outside is a caller that was
+ * missed. It is logged once, with where it came from, and still answered from the Library
+ * shown, so a missed caller costs a line in the log and nothing else.
+ *
+ * An agent's MCP server and `Pond --server` open one Library for their whole life and
+ * never show a second, so "the Library this process has open" is exact there and is not
+ * reported.
+ */
+function reportUnplacedRead(): void {
+  if (unplacedReadLookups >= UNPLACED_READ_LOOKUPS) return;
+  unplacedReadLookups += 1;
+  const site = callerOutsideTheIndex(new Error("read with no Library").stack);
+  const seen = unplacedReads.get(site.at(0) ?? "");
+  unplacedReads.set(site.at(0) ?? "", (seen ?? 0) + 1);
+  if (seen !== undefined) return;
+  log.error("[pond library] read with no Library of its own", site);
+}
+
+/**
+ * The frames of a stack that lie outside this file. A frame names a function, a file and a
+ * line of Pond's own code: never a Library, a path in one, or anything a Save holds.
+ */
+function callerOutsideTheIndex(stack: string | undefined): Array<string> {
+  return (stack ?? "")
+    .split("\n")
+    .slice(1)
+    .map((frame) => frame.trim().replace(/^at /, ""))
+    .filter(
+      (frame) =>
+        frame.length > 0 &&
+        !frame.includes("database/lifecycle.ts") &&
+        !frame.includes("reportUnplacedRead") &&
+        !frame.startsWith("getDb ") &&
+        !frame.includes("node:internal"),
+    )
+    .slice(0, 4)
+    .map(withoutFolders);
+}
+
+/** A frame with its file's name and line only, so the log never carries a folder on this computer. */
+function withoutFolders(frame: string): string {
+  return frame.replaceAll(/(?:file:\/\/)?[^\s()]*[\\/]/g, "");
+}
+
+/** Where the app has read the index with no Library of its own, and how often. */
+export function unplacedLibraryReads(): Array<{ site: string; count: number }> {
+  return [...unplacedReads].map(([site, count]) => ({ site, count }));
 }
 
 /** How long the app waits for an agent's edit on the Library it is opening, before taking the Library anyway. */
@@ -358,7 +421,7 @@ export function shownLibrary(): { paths: PondPaths; db: Db } | null {
 export async function openLibrary(): Promise<{ paths: PondPaths; db: Db }> {
   const guest = guestLibrary.getStore();
   if (guest) return { paths: guest.paths, db: guest.db };
-  const db = await getDb();
+  const db = await shownDb();
   for (const entry of openLibraries.values()) {
     if (entry.db === db) return entry;
   }
