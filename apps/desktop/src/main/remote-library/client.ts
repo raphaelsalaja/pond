@@ -32,6 +32,8 @@ import {
   REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
+  RemoteBulkEdit,
+  RemoteBulkResult,
   RemoteEdit,
   RemoteOrganize,
   RemoteScope,
@@ -287,6 +289,34 @@ function editRequest(libraryId: string, edit: RemoteEdit) {
       };
   }
 }
+/** The route and body for an edit to several Saves; the server checks the body against its own schema. */
+function bulkRequest(libraryId: string, edit: RemoteBulkEdit) {
+  const many = { libraryId, ids: edit.ids };
+  switch (edit.kind) {
+    case "tags":
+      return {
+        path: "/saves/tags",
+        body: { ...many, add: edit.add, remove: edit.remove },
+      };
+    case "folders":
+      return {
+        path: "/saves/folders",
+        body: { ...many, add: edit.add, remove: edit.remove },
+      };
+    case "trash":
+      return { path: "/saves/trash", body: many };
+    case "restore":
+      return { path: "/saves/restore", body: many };
+    case "rating":
+      return { path: "/saves/rating", body: { ...many, rating: edit.rating } };
+    case "favorite":
+      return {
+        path: "/saves/favorite",
+        body: { ...many, favorite: edit.favorite },
+      };
+  }
+}
+
 const SaveListMetaSchema = z.object({ hasMore: z.boolean() });
 
 function failureMessage(status: number, code: string | undefined): string {
@@ -493,6 +523,48 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   async function edit(libraryId: string, change: RemoteEdit): Promise<void> {
     const { path, body } = editRequest(libraryId, change);
     await json(path, ApiEditResultSchema, { method: "POST", body });
+  }
+
+  /**
+   * Makes one edit to several Saves in the Library the window connected to, and says how many
+   * changed.
+   *
+   * Trash and restore first read where each Save is, and act only on the ones the edit would
+   * move. So `ids` names the Saves this edit moved, not ones another client had already put in
+   * Trash, and a Save deleted for good is counted in `missing` instead of refusing the whole
+   * restore. A Save moved by someone else between the read and the edit can still slip in.
+   */
+  async function editMany(
+    libraryId: string,
+    change: RemoteBulkEdit,
+  ): Promise<RemoteBulkResult> {
+    let ids = change.ids;
+    let missing = 0;
+    if (change.kind === "trash" || change.kind === "restore") {
+      const { data: found } = await json("/saves/get", SaveListSchema, {
+        method: "POST",
+        body: {
+          libraryId,
+          ids: change.ids,
+          includeDeleted: true,
+          limit: change.ids.length,
+        },
+      });
+      const inTrash = new Map(
+        found.map((save) => [save.id, save.deletedAt !== null]),
+      );
+      missing = change.ids.filter((id) => !inTrash.has(id)).length;
+      ids = change.ids.filter(
+        (id) => inTrash.get(id) === (change.kind === "restore"),
+      );
+      if (ids.length === 0) return { changed: 0, ids: [], missing };
+    }
+    const { path, body } = bulkRequest(libraryId, { ...change, ids });
+    const { data } = await json(path, ApiEditResultSchema, {
+      method: "POST",
+      body,
+    });
+    return { changed: data.changed, ids, missing };
   }
 
   async function folders(): Promise<Array<RemoteFolder>> {
@@ -754,6 +826,7 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
   return {
     createFolder,
     organize,
+    editMany,
     tags,
     tagGroups,
     browse,

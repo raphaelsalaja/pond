@@ -13,7 +13,10 @@ import {
   REMOTE_BROWSE_LIMIT,
   REMOTE_VIEW_UNOPENABLE_ERROR,
 } from "../../shared/remote-library-contracts";
-import type { RemoteEdit } from "../../shared/remote-library-contracts";
+import type {
+  RemoteBulkEdit,
+  RemoteEdit,
+} from "../../shared/remote-library-contracts";
 import { registerPondOperations } from "../core/agent/operations";
 import { closeDb, getDb, getGlobalDb } from "../db";
 import type { EnqueueDependencies } from "../http/enqueue";
@@ -354,6 +357,111 @@ describe.skipIf(!nativeSqliteAvailable())("remote Library client", () => {
 
     await client.edit(libraryId, { kind: "restore", id: "save-2" });
     expect((await client.save("save-2")).deletedAt).toBeNull();
+  });
+
+  it("edits several Saves at once, and refuses it for a wrong token or another Library", async () => {
+    const client = createRemoteLibraryClient({ address, token: SERVER_TOKEN });
+    const { libraryId } = await client.info();
+    const ids = ["save-1", "save-2"];
+    const both = () => Promise.all(ids.map((id) => client.save(id)));
+    const before = await both();
+
+    const stranger = createRemoteLibraryClient({ address, token: "wrong" });
+    const edits: ReadonlyArray<RemoteBulkEdit> = [
+      { kind: "tags", ids, add: ["intruder"], remove: [] },
+      { kind: "folders", ids, add: ["folder-1"], remove: [] },
+      { kind: "rating", ids, rating: 5 },
+      { kind: "favorite", ids, favorite: true },
+      { kind: "trash", ids },
+    ];
+    for (const edit of edits) {
+      await expect(stranger.editMany(libraryId, edit)).rejects.toMatchObject({
+        kind: "token",
+      });
+      await expect(
+        client.editMany("another-library", edit),
+      ).rejects.toMatchObject({ code: "library_mismatch" });
+    }
+    expect(await both()).toEqual(before);
+
+    expect(
+      await client.editMany(libraryId, {
+        kind: "tags",
+        ids,
+        add: ["pair"],
+        remove: [],
+      }),
+    ).toEqual({ changed: 2, ids, missing: 0 });
+    await client.editMany(libraryId, { kind: "rating", ids, rating: 3 });
+    await client.editMany(libraryId, { kind: "favorite", ids, favorite: true });
+    for (const save of await both()) {
+      expect(save.tags).toContain("pair");
+      expect(save).toMatchObject({ rating: 3, favorite: true });
+    }
+
+    /** Trash keeps the Saves, and one edit brings both back. */
+    expect(await client.editMany(libraryId, { kind: "trash", ids })).toEqual({
+      changed: 2,
+      ids,
+      missing: 0,
+    });
+    for (const save of await both()) {
+      expect(save.deletedAt).toEqual(expect.any(Number));
+    }
+    expect(await client.editMany(libraryId, { kind: "restore", ids })).toEqual({
+      changed: 2,
+      ids,
+      missing: 0,
+    });
+    for (const save of await both()) expect(save.deletedAt).toBeNull();
+
+    /** A Save another client already moved to Trash isn't named as moved by this edit, so Undo here leaves it there. */
+    const [first, second] = ids;
+    if (!first || !second) throw new Error("Two Saves are needed");
+    await client.edit(libraryId, { kind: "trash", id: second });
+    expect(await client.editMany(libraryId, { kind: "trash", ids })).toEqual({
+      changed: 1,
+      ids: [first],
+      missing: 0,
+    });
+    expect(await client.editMany(libraryId, { kind: "trash", ids })).toEqual({
+      changed: 0,
+      ids: [],
+      missing: 0,
+    });
+    expect(
+      await client.editMany(libraryId, { kind: "restore", ids: [first] }),
+    ).toEqual({ changed: 1, ids: [first], missing: 0 });
+    expect((await client.save(second)).deletedAt).toEqual(expect.any(Number));
+
+    /** A Save deleted for good is counted, and the rest still come back. */
+    await client.editMany(libraryId, { kind: "trash", ids: [first] });
+    expect(
+      await client.editMany(libraryId, {
+        kind: "restore",
+        ids: [first, second, "save-purged"],
+      }),
+    ).toEqual({ changed: 2, ids: [first, second], missing: 1 });
+    for (const save of await both()) expect(save.deletedAt).toBeNull();
+    expect(
+      await client.editMany(libraryId, {
+        kind: "restore",
+        ids: ["save-purged"],
+      }),
+    ).toEqual({ changed: 0, ids: [], missing: 1 });
+
+    await client.editMany(libraryId, {
+      kind: "tags",
+      ids,
+      add: [],
+      remove: ["pair"],
+    });
+    await client.editMany(libraryId, { kind: "rating", ids, rating: 0 });
+    await client.editMany(libraryId, {
+      kind: "favorite",
+      ids,
+      favorite: false,
+    });
   });
 
   it("refuses every edit without the server token or for another Library", async () => {

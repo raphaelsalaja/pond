@@ -4,6 +4,7 @@ import { messages } from "@shared/i18n";
 import {
   REMOTE_LIBRARY_MAX_PAGE,
   REMOTE_BROWSE_LIMIT,
+  REMOTE_BULK_MAX,
   REMOTE_LIBRARY_PAGE_SIZE,
 } from "@shared/remote-library-contracts";
 import type {
@@ -17,9 +18,10 @@ import type {
   RemoteServer,
 } from "@shared/remote-library-contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import { Folders } from "../folders";
 import { Organize } from "../organize";
+import { Selection } from "../selection";
 import { sameScope } from "../sidebar";
 import { TagManager } from "../tags";
 import { SmartFolders } from "../views";
@@ -38,6 +40,23 @@ const LOST_SCOPE: Record<RemoteScope["kind"], string> = {
   tag: "That tag is no longer on the server. Showing all Saves.",
   view: "That Smart Folder is no longer on the server. Showing all Saves.",
 };
+
+/** Said when a click would select more Saves than one edit can change. */
+const SELECTION_FULL = `You can select up to ${REMOTE_BULK_MAX} Saves at once.`;
+
+/** What to say after Undo, when some of the Saves were deleted for good on the server meanwhile. */
+function restoredNote(asked: number, missing: number) {
+  if (missing === 0) return null;
+  if (missing === asked) {
+    return asked === 1
+      ? "That Save was deleted for good on the server and can't come back."
+      : "Those Saves were deleted for good on the server and can't come back.";
+  }
+  const back = asked - missing;
+  return `${back === 1 ? "1 Save is" : `${back} Saves are`} back. ${
+    missing === 1 ? "1 was" : `${missing} were`
+  } deleted for good on the server.`;
+}
 
 /** Whether a folder is `ancestor` or sits anywhere under it. */
 function isUnder(
@@ -129,7 +148,7 @@ function Card({
   api: RemoteLibraryApi;
   save: RemoteSave;
   selected: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, event: MouseEvent) => void;
 }) {
   const src = useThumbnail(api, save);
   return (
@@ -138,7 +157,7 @@ function Card({
         variant="bare"
         className={styles.card}
         aria-pressed={selected}
-        onClick={() => onSelect(save.id)}
+        onClick={(event) => onSelect(save.id, event)}
       >
         <span className={styles.preview}>
           {src ? (
@@ -377,9 +396,24 @@ export function RemoteLibrary({
   const [link, setLink] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** The Save just moved to Trash, while the window still offers to bring it back. */
-  const [trashed, setTrashed] = useState<RemoteSave | null>(null);
+  /** The Saves picked. Ones that have since left the list stay here unseen: `chosen` is what is selected. */
+  const [selection, setSelection] = useState<Array<string>>([]);
+  /**
+   * Where a Shift-click extends from: the Save last clicked without Shift, and what was selected
+   * then. Each Shift-click selects that plus the range from the Save, so a second one turns the
+   * range round the Save instead of adding to the first range.
+   */
+  const [anchor, setAnchor] = useState<{
+    id: string;
+    base: ReadonlyArray<string>;
+  } | null>(null);
+  const setSelectedId = useCallback((id: string | null) => {
+    setSelection(id ? [id] : []);
+    setAnchor(id ? { id, base: [id] } : null);
+  }, []);
+  /** The Saves this window just moved to Trash, while it still offers to bring them back. */
+  const [trashed, setTrashed] = useState<ReadonlyArray<string> | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   const [folders, setFolders] = useState<Array<RemoteFolder>>([]);
   /** Counts folder reads and changes, so an answer asked for before a newer one, or before a change here, is dropped. */
@@ -494,6 +528,20 @@ export function RemoteLibrary({
       edit: (input) => marked(api.edit(input)),
     };
   }, [api]);
+  /**
+   * An edit to several Saves counts as a change from the moment it is sent, so a single-Save
+   * edit still in flight is read again instead of putting its older copy over the list.
+   */
+  const bulk = useMemo<RemoteLibraryApi>(
+    () => ({
+      ...api,
+      editMany(input) {
+        organized.current += 1;
+        return api.editMany(input);
+      },
+    }),
+    [api],
+  );
   const shown = useRef<Listing | null>(null);
   useEffect(() => {
     shown.current = listing;
@@ -620,7 +668,7 @@ export function RemoteLibrary({
       window.removeEventListener("focus", comeForward);
       document.removeEventListener("visibilitychange", comeForward);
     };
-  }, [fetchPage, load, loadFolders, loadTags, loadViews]);
+  }, [fetchPage, load, loadFolders, loadTags, loadViews, setSelectedId]);
 
   /** Narrows the list to a folder, a tag or a Smart Folder, or back to every Save. */
   const open = (scope: RemoteScope | null) => {
@@ -741,40 +789,156 @@ export function RemoteLibrary({
     [loadFolders, loadTags, reloadAfterChange],
   );
 
-  const removeTrashed = useCallback((gone: RemoteSave) => {
-    setSelectedId(null);
+  const dropTrashed = useCallback(
+    (gone: ReadonlyArray<string>, behind = false) => {
+      setSelectedId(null);
+      setSaveStatus(null);
+      setTrashed(gone);
+      changes.current += 1;
+      setListing((current) =>
+        current
+          ? {
+              ...current,
+              saves: current.saves.filter((save) => !gone.includes(save.id)),
+            }
+          : current,
+      );
+      /** Some of the Saves were already in Trash, so the list is behind the server and is read again. */
+      if (behind) {
+        void reloadAfterChange();
+        return;
+      }
+      /** Folder and tag counts leave out Saves in Trash. */
+      void loadFolders();
+      void loadTags();
+    },
+    [setSelectedId, loadFolders, loadTags, reloadAfterChange],
+  );
+  /** Several Saves changed on the server, so the sidebar and the Saves are read again. */
+  const changedMany = useCallback(
+    async (message: string) => {
+      setSaveStatus(message);
+      await reloadAfterChange();
+    },
+    [reloadAfterChange],
+  );
+  const removeTrashed = useCallback(
+    (gone: RemoteSave) => dropTrashed([gone.id]),
+    [dropTrashed],
+  );
+
+  const saves = listing?.saves ?? [];
+  const scope = listing?.scope ?? null;
+  /** A picked Save that left the list, by a refresh or an edit made elsewhere, is no longer selected. */
+  const chosen = selection.filter((id) => saves.some((save) => save.id === id));
+  const selectedId = chosen.length === 1 ? (chosen[0] ?? null) : null;
+  const selected = saves.find((save) => save.id === selectedId) ?? null;
+
+  /** Adds to the selection with Command or Control, extends it with Shift, and otherwise selects one Save. */
+  const pick = (id: string, event: MouseEvent) => {
     setSaveStatus(null);
-    setTrashed(gone);
-    changes.current += 1;
-    setListing((current) =>
-      current
-        ? {
-            ...current,
-            saves: current.saves.filter((save) => save.id !== gone.id),
-          }
-        : current,
-    );
+    if (event.metaKey || event.ctrlKey) {
+      if (!chosen.includes(id) && chosen.length >= REMOTE_BULK_MAX) {
+        setSaveStatus(SELECTION_FULL);
+        return;
+      }
+      const next = chosen.includes(id)
+        ? chosen.filter((entry) => entry !== id)
+        : [...chosen, id];
+      setSelection(next);
+      setAnchor({ id, base: next });
+      return;
+    }
+    const order = saves.map((save) => save.id);
+    /** If the Save clicked last has left the list, the range starts at the last one still selected. */
+    const start =
+      anchor && order.includes(anchor.id)
+        ? anchor
+        : { id: chosen.at(-1) ?? "", base: chosen };
+    const from = order.indexOf(start.id);
+    const to = order.indexOf(id);
+    if (event.shiftKey && from !== -1 && to !== -1) {
+      /** The range runs from the anchor to the click, so a full selection keeps the Saves nearest the anchor. */
+      const range =
+        from <= to
+          ? order.slice(from, to + 1)
+          : order.slice(to, from + 1).toReversed();
+      const picked = [
+        ...new Set([
+          ...start.base.filter((entry) => order.includes(entry)),
+          ...range,
+        ]),
+      ];
+      if (picked.length > REMOTE_BULK_MAX) setSaveStatus(SELECTION_FULL);
+      setSelection(picked.slice(0, REMOTE_BULK_MAX));
+      setAnchor(start);
+      return;
+    }
+    setSelection([id]);
+    setAnchor({ id, base: [id] });
+  };
+
+  const clearSelection = useCallback(() => {
+    setSelection([]);
+    setAnchor(null);
+    setSaveStatus(null);
   }, []);
 
-  const restore = async (gone: RemoteSave) => {
-    setTrashed(null);
+  /** Escape clears the selection, unless a menu or dialog is open or a field is being typed in. */
+  const hasSelection = chosen.length > 0;
+  useEffect(() => {
+    if (!hasSelection) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      if (document.activeElement?.matches("input, textarea")) return;
+      clearSelection();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clearSelection, hasSelection]);
+
+  /** The Save panels go away after Trash and take focus with them, so focus goes to Undo. */
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (trashed) notice.current?.querySelector("button")?.focus();
+  }, [trashed]);
+
+  /**
+   * Brings back what this window moved to Trash. Undo stays until the server has done it, so a
+   * timeout or a refusal never strands the Saves in Trash.
+   */
+  const restore = async (gone: ReadonlyArray<string>) => {
+    if (restoring) return;
+    setRestoring(true);
     try {
-      const result = await api.edit({ kind: "restore", id: gone.id });
+      const result = await api.editMany({ kind: "restore", ids: [...gone] });
       if (!result.ok) {
         setSaveStatus(result.error);
         return;
       }
+      setTrashed(null);
+      setSaveStatus(restoredNote(gone.length, result.missing));
     } catch {
       setSaveStatus("Pond couldn't send that change. Try again.");
       return;
+    } finally {
+      setRestoring(false);
     }
-    setSelectedId(gone.id);
+    setSelection([...gone]);
+    setAnchor(null);
     await load(listing ?? NEWEST, null);
   };
 
-  const saves = listing?.saves ?? [];
-  const scope = listing?.scope ?? null;
-  const selected = saves.find((save) => save.id === selectedId) ?? null;
+  /** A refused edit may have been refused because the window is behind the server, so it reads again. */
+  const refused = useCallback(
+    (message: string) => {
+      setSaveStatus(message);
+      void reloadAfterChange();
+    },
+    [reloadAfterChange],
+  );
+
   const host = new URL(server.address).host;
 
   return (
@@ -824,13 +988,20 @@ export function RemoteLibrary({
           </Button>
         </form>
       </div>
-      <div className={styles.notice} role="status">
+      <div className={styles.notice} role="status" ref={notice}>
         {trashed ? (
           <>
-            <span>Moved to Trash on the server.</span>
+            <span>
+              {saveStatus ??
+                (trashed.length === 1
+                  ? "Moved to Trash on the server."
+                  : `Moved ${trashed.length} Saves to Trash on the server.`)}
+            </span>
             <Button
               size="sm"
               variant="secondary"
+              loading={restoring}
+              disabled={restoring}
               onClick={() => void restore(trashed)}
             >
               Undo
@@ -901,8 +1072,8 @@ export function RemoteLibrary({
                   key={save.id}
                   api={api}
                   save={save}
-                  selected={save.id === selectedId}
-                  onSelect={setSelectedId}
+                  selected={chosen.includes(save.id)}
+                  onSelect={pick}
                 />
               ))}
             </ul>
@@ -934,6 +1105,18 @@ export function RemoteLibrary({
             onFolderCreated={addFolder}
             onChange={replaceSave}
             onTrash={removeTrashed}
+          />
+        ) : null}
+        {chosen.length > 1 ? (
+          <Selection
+            api={bulk}
+            ids={chosen}
+            folders={folders}
+            tagsIn={tagsIn}
+            onChanged={changedMany}
+            onRefused={refused}
+            onTrashed={dropTrashed}
+            onClear={clearSelection}
           />
         ) : null}
       </div>

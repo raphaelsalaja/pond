@@ -84,6 +84,54 @@ export const RemoteEditInputSchema = z.discriminatedUnion("kind", [
 export type RemoteEditInput = z.input<typeof RemoteEditInputSchema>;
 export type RemoteEdit = z.infer<typeof RemoteEditInputSchema>;
 
+/** The most Saves one edit changes: every Save a folder, tag or Smart Folder shows. */
+export const REMOTE_BULK_MAX = 500;
+const RemoteIdListSchema = z.array(RemoteIdSchema).min(1).max(REMOTE_BULK_MAX);
+
+/** One organizing edit to several Saves at once. Each kind maps to a route the server already validates. */
+export const RemoteBulkEditInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("tags"),
+    ids: RemoteIdListSchema,
+    add: RemoteTagListSchema,
+    remove: RemoteTagListSchema,
+  }),
+  z.object({
+    kind: z.literal("folders"),
+    ids: RemoteIdListSchema,
+    add: RemoteFolderListSchema,
+    remove: RemoteFolderListSchema,
+  }),
+  z.object({ kind: z.literal("trash"), ids: RemoteIdListSchema }),
+  z.object({ kind: z.literal("restore"), ids: RemoteIdListSchema }),
+  z.object({
+    kind: z.literal("rating"),
+    ids: RemoteIdListSchema,
+    rating: z.number().int().min(0).max(5),
+  }),
+  z.object({
+    kind: z.literal("favorite"),
+    ids: RemoteIdListSchema,
+    favorite: z.boolean(),
+  }),
+]);
+export type RemoteBulkEditInput = z.input<typeof RemoteBulkEditInputSchema>;
+export type RemoteBulkEdit = z.infer<typeof RemoteBulkEditInputSchema>;
+
+/** What an edit to several Saves did. */
+export interface RemoteBulkResult {
+  /** How many Saves the server changed. */
+  changed: number;
+  /** The Saves the edit was sent for. For Trash and restore, only the ones it moved. */
+  ids: Array<string>;
+  /** How many of the Saves asked for no longer exist on the server. Counted for Trash and restore only. */
+  missing: number;
+}
+
+/** Shown when an edit to several Saves is outside what `RemoteBulkEditInputSchema` accepts. */
+export const REMOTE_BULK_LIMITS_ERROR =
+  "Pond can't send that change. Select up to 500 Saves.";
+
 /** Shown when an edit is outside what `RemoteEditInputSchema` accepts. */
 export const REMOTE_EDIT_LIMITS_ERROR =
   "Pond can't send that change. A note holds up to 8,192 characters.";
@@ -235,6 +283,8 @@ export interface RemoteLibraryApi {
    * `save` is null when the server applied the edit but the Save couldn't be read back.
    */
   edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave | null }>>;
+  /** Makes one edit to several Saves. `changed` is how many the server changed. */
+  editMany(input: RemoteBulkEditInput): Promise<OkResult<RemoteBulkResult>>;
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   /** Creates a folder at the top level of the server's Library. */
   createFolder(name: string): Promise<OkResult<{ folder: RemoteFolder }>>;
@@ -261,6 +311,7 @@ export const REMOTE_LIBRARY_IPC = {
   save: "pond:remote-library-save",
   editTags: "pond:remote-library-edit-tags",
   edit: "pond:remote-library-edit",
+  editMany: "pond:remote-library-edit-many",
   folders: "pond:remote-library-folders",
   createFolder: "pond:remote-library-create-folder",
   organize: "pond:remote-library-organize",

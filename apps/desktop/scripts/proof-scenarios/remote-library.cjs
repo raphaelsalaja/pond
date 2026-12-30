@@ -445,4 +445,36 @@ exports.run = async (ctx) => {
   );
   await ctx.wait(600);
   await ctx.shot("13-smart-folder", on);
+
+  /** Several Saves selected with Shift, then tagged in one edit. */
+  const clickCard = (index, shiftKey) =>
+    ctx.eval(
+      `document.querySelectorAll('ul[aria-label="Saves"] button')[${index}].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: ${shiftKey} }))`,
+      on,
+    );
+  await clickCard(0, false);
+  await clickCard(2, true);
+  await ctx.waitFor('input[aria-label="Add Tag to Selected"]', 10_000, on);
+  await ctx.eval(
+    `(() => {
+      const input = document.querySelector('input[aria-label="Add Tag to Selected"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "set");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form.requestSubmit();
+    })()`,
+    on,
+  );
+  await ctx.waitFor(
+    async () =>
+      (await serverSavesList(port)).filter((save) => save.tags.includes("set"))
+        .length === 3,
+    10_000,
+  );
+  await ctx.waitFor(
+    () =>
+      ctx.eval(`document.body.textContent.includes("Changed 3 Saves.")`, on),
+    10_000,
+  );
+  await ctx.wait(600);
+  await ctx.shot("14-selection", on);
 };
