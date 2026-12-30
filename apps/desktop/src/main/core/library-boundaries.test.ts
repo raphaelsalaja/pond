@@ -25,7 +25,12 @@ import {
   currentLibraryKey,
   lockNotesNow,
 } from "./note-lock/session";
-import { inOpenLibrary, libraryJob } from "./open-library";
+import {
+  currentLibrary,
+  inKeptLibrary,
+  inOpenLibrary,
+  libraryJob,
+} from "./open-library";
 import { reconcileLibrary } from "./scan";
 
 function nativeAvailable(): boolean {
@@ -248,6 +253,20 @@ describe.skipIf(!nativeAvailable())(
       await queue.idle();
 
       expect(seen).toEqual([first]);
+    });
+
+    it("runs woken background work in the Library it kept, from outside any and from another", async () => {
+      const kept = await inOpenLibrary(currentLibrary);
+      await switchLibrary();
+
+      const fromNone = await outsideLibrary(() =>
+        inKeptLibrary(kept, async () => entered()),
+      );
+      const fromNext = await inOpenLibrary(() =>
+        inKeptLibrary(kept, async () => entered()),
+      );
+
+      expect([fromNone, fromNext]).toEqual([first, first]);
     });
 
     it("runs a window's call in the Library shown now, when its listener was made in another", async () => {

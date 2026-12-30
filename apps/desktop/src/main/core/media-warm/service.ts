@@ -2,7 +2,7 @@ import { powerMonitor } from "electron";
 import log from "electron-log/main.js";
 import type { MediaWarmSnapshot } from "../../../shared/library-health-contracts";
 import type { MediaIndexPauseReason } from "../../../shared/media-index";
-import { currentLibrary } from "../open-library";
+import { currentLibrary, inKeptLibrary } from "../open-library";
 import { runEnsurePoster } from "../pipeline/workers/ensure-poster";
 import {
   createLibraryMediaWarmer,
@@ -56,11 +56,16 @@ function openLibraryWarmer(): Promise<LibraryMediaWarmer> {
     const made = createLibraryMediaWarmer({
       library,
       pauseReason: systemPauseReason,
-      ensurePoster: runEnsurePoster,
-      async writeBlurhash(save) {
-        const { writeSaveBlurhash } = await import("../save-blurhash");
-        await writeSaveBlurhash(save);
-      },
+      /** A tick woken by the computer waking starts in no Library, and both edits need this one. */
+      ensurePoster: (saveId) =>
+        inKeptLibrary(library, async () => {
+          await runEnsurePoster(saveId);
+        }),
+      writeBlurhash: (save) =>
+        inKeptLibrary(library, async () => {
+          const { writeSaveBlurhash } = await import("../save-blurhash");
+          await writeSaveBlurhash(save);
+        }),
     });
     if (current === generation) warmer = made;
     else made.stop();

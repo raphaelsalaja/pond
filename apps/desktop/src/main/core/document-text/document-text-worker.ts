@@ -2,7 +2,7 @@ import { powerMonitor } from "electron";
 import log from "electron-log/main.js";
 import { mediaWarmPauseReason } from "../media-warm/policy";
 import type { ThermalState } from "../media-warm/policy";
-import { currentLibrary } from "../open-library";
+import { currentLibrary, inKeptLibrary } from "../open-library";
 import type { OpenLibrary } from "../open-library";
 import { QueueWorkerPdfTextResultSchema } from "../pipeline/worker-contract";
 import { runQueueWorkerJob } from "../pipeline/worker-host";
@@ -73,7 +73,8 @@ async function start(): Promise<void> {
   worker = createLibraryDocumentTextWorker({
     library,
     extract,
-    onText: (saveId) => reembed(library, saveId),
+    /** A batch woken by the computer waking starts in no Library, and the edit needs this one. */
+    onText: (saveId) => inKeptLibrary(library, () => reembed(library, saveId)),
     paused,
   });
 }

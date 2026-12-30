@@ -36,6 +36,18 @@ export async function inOpenLibrary<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * Runs `run` in `library`, whichever Library the caller is in. For background work that
+ * keeps the Library it started in and is woken from outside any: a timer armed by the
+ * computer waking still works on its own Library.
+ */
+export function inKeptLibrary<T>(
+  library: OpenLibrary,
+  run: () => Promise<T>,
+): Promise<T> {
+  return enter(library, run);
+}
+
+/**
  * Runs a window's call in the Library the window shows. The call starts from no Library,
  * whatever it inherited from where its listener was made, so it never stays in one that
  * has closed. It never opens a Library: with none open yet, `run` works on the one that
