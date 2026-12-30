@@ -6,6 +6,7 @@ import type { MenuActionEvent, MenuActionId } from "../../shared/constants";
 import { resolveShortcuts } from "../../shared/shortcuts";
 import type { ShortcutId, ShortcutPreferences } from "../../shared/shortcuts";
 import { routeCombineImagesZoom } from "../core/combine-images-window";
+import { inShownLibrary } from "../core/open-library";
 import { reconcileLibrary } from "../core/scan";
 import { menuAccelerator } from "../lib/menu-accelerator";
 import { libraryRoot } from "../paths";
@@ -94,7 +95,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
       deps.focusedOrMain()?.webContents.send(IPC.menuOpenSave, id);
     },
     rescanLibrary: () => {
-      void reconcileLibrary().catch((cause: unknown) =>
+      void inShownLibrary(reconcileLibrary).catch((cause: unknown) =>
         log.warn("[pond menu] rescan failed", cause),
       );
     },
@@ -102,7 +103,9 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
       deps.focusedOrMain()?.webContents.reload();
     },
     revealLibrary: () => {
-      void shell.openPath(libraryRoot());
+      void inShownLibrary(async () => libraryRoot()).then((root) =>
+        shell.openPath(root),
+      );
     },
     sendMenuAction,
     showLogs: () => {
@@ -117,7 +120,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
 async function verifyLibrary() {
   try {
     const { verifyLibraryIntegrity } = await import("../core/library-ops");
-    await verifyLibraryIntegrity();
+    await inShownLibrary(verifyLibraryIntegrity);
   } catch (error) {
     log.warn("[pond menu] verify failed", error);
   }

@@ -10,6 +10,7 @@ import type { QuickCaptureResult } from "../../shared/quick-capture-contracts";
 import { userError } from "../../shared/user-error";
 import { captures } from "../core/captures";
 import { addSavesToFolder, listFolders } from "../core/folders";
+import { inShownLibrary } from "../core/open-library";
 import { getPrefs } from "../core/prefs";
 import {
   closeQuickCapture,
@@ -31,7 +32,7 @@ import {
 } from "../core/quick-capture-overlay/draft";
 import { resolveSaveDrop } from "../core/save-drag-session";
 import { resolveShellHint } from "../window";
-import { safeHandle } from "./helpers";
+import { libraryHandle, safeHandle } from "./helpers";
 
 async function readPrefill(): Promise<string> {
   try {
@@ -42,10 +43,20 @@ async function readPrefill(): Promise<string> {
   }
 }
 
+/** The preferences and folders Quick Capture shows, read from the Library the window shows. */
+export function loadQuickCaptureContents(): Promise<
+  [
+    Awaited<ReturnType<typeof getPrefs>>,
+    Awaited<ReturnType<typeof listFolders>>,
+  ]
+> {
+  return inShownLibrary(() => Promise.all([getPrefs(), listFolders()]));
+}
+
 async function openWithSnapshot(): Promise<void> {
-  const [prefs, folders, shell] = await Promise.all([
-    getPrefs(),
-    listFolders(),
+  /** The overlay window belongs to the app, so only its contents are read inside the Library. */
+  const [[prefs, folders], shell] = await Promise.all([
+    loadQuickCaptureContents(),
     resolveShellHint(),
   ]);
   const draft = keptQuickCaptureDraft();
@@ -97,7 +108,7 @@ export function registerQuickCaptureIpc(): void {
       if (!win.isDestroyed()) win.focus();
     }
   });
-  safeHandle(
+  libraryHandle(
     QUICK_CAPTURE_IPC.submit,
     async (event, raw): Promise<QuickCaptureResult> => {
       assertOwner(event.sender.id);
