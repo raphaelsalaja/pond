@@ -1,15 +1,21 @@
 import { isDeepStrictEqual } from "node:util";
 import type { DeepPartial } from "@pond/schema/db";
-import { DEFAULT_PREFS, settings as settingsTable } from "@pond/schema/db";
+import {
+  DEFAULT_PREFS,
+  settings as settingsTable,
+  WatchedFolderSchema,
+} from "@pond/schema/db";
 import type {
   ImageDownloadSettings,
   Prefs,
   Source,
   VideoDownloadSettings,
+  WatchedFolder,
 } from "@pond/schema/db";
 import type { ExternalSource } from "@pond/schema/sources";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
+import { z } from "zod";
 import { NO_LIBRARY_ACCESS } from "../../shared/mcp-access";
 import { visitedLibrary } from "../database/guest";
 import { getGlobalDb } from "../db";
@@ -42,11 +48,18 @@ import {
   writeBundlePondPrefs,
 } from "./prefs-scope";
 import type { PondPrefs, StoredPrefs, StoredPrefsInput } from "./prefs-scope";
+import {
+  claimFolders,
+  libraryFolders,
+  withLibraryFolders,
+} from "./watched-folders";
 
 interface SettingsCache extends DownloadConfig {
   libraryId: string;
   prefs: Prefs;
 }
+
+const WatchedFoldersSchema = z.array(WatchedFolderSchema);
 
 const settingsCache = createMemoCache<SettingsCache>(fetchSettings);
 const prefsListeners = new Set<(prefs: Prefs) => void>();
@@ -55,6 +68,29 @@ export function subscribePrefs(listener: (prefs: Prefs) => void): () => void {
   prefsListeners.add(listener);
   return () => {
     prefsListeners.delete(listener);
+  };
+}
+
+/** The Library whose watched folders are shown, or null while the open folder has no id yet. */
+function folderOwner(libraryId: string): string | null {
+  return isUnboundLibraryId(libraryId) ? null : libraryId;
+}
+
+/**
+ * This computer keeps one list of watched folders for all its Libraries. The preferences
+ * handed out hold only the open Library's, so a folder imports nowhere else.
+ */
+function libraryPrefs(
+  stored: StoredPrefs,
+  pond: Parameters<typeof mergePrefs>[1],
+  libraryId: string,
+): Prefs {
+  const prefs = mergePrefs(stored.app, pond);
+  return {
+    ...prefs,
+    autoImport: {
+      folders: libraryFolders(prefs.autoImport.folders, folderOwner(libraryId)),
+    },
   };
 }
 
@@ -91,14 +127,14 @@ async function fetchSettings(): Promise<SettingsCache> {
   if (visitedLibrary()) {
     return {
       libraryId,
-      prefs: mergePrefs(stored.app, readBundlePondPrefs() ?? {}),
+      prefs: libraryPrefs(stored, readBundlePondPrefs() ?? {}, libraryId),
       ...device,
     };
   }
   const pond = await resolvePondSlice(stored, libraryId);
   return {
     libraryId,
-    prefs: mergePrefs(stored.app, pond),
+    prefs: libraryPrefs(stored, pond, libraryId),
     ...(await resolveLibraryDownloads(device, libraryId)),
   };
 }
@@ -284,6 +320,39 @@ export function setPrefs(patch: DeepPartial<Prefs>): Promise<Prefs> {
   return enqueuePrefs(() => applyPrefs(patch));
 }
 
+/** Every folder this computer watches, whichever Library it belongs to. */
+export async function readAllWatchedFolders(): Promise<Array<WatchedFolder>> {
+  const stored = normalizeStoredPrefs(await readRawStoredPrefs());
+  return mergeAppSlice(stored.app).autoImport.folders;
+}
+
+/**
+ * Gives the open Library the folders named in `ids` that have no owner yet. Nothing else
+ * about a folder changes.
+ */
+export function claimWatchedFolders(ids: ReadonlySet<string>): Promise<void> {
+  return enqueuePrefs(async () => {
+    const libraryId = currentLibraryId();
+    if (isUnboundLibraryId(libraryId) || ids.size === 0) return;
+    const current = await loadSettings();
+    const before = normalizeStoredPrefs(await readRawStoredPrefs());
+    const all = mergeAppSlice(before.app).autoImport.folders;
+    const stored = {
+      ...before,
+      app: mergeAppSlice(before.app, {
+        autoImport: { folders: claimFolders(all, libraryId, ids) },
+      }),
+    };
+    await persistStoredPrefs(stored);
+    const prefs = {
+      ...current.prefs,
+      autoImport: libraryPrefs(stored, {}, libraryId).autoImport,
+    };
+    settingsCache.set({ ...current, prefs });
+    notifyPrefsListeners(prefs);
+  });
+}
+
 export function removeFolderPrefs(ids: ReadonlyArray<string>): Promise<Prefs> {
   return enqueuePrefs(() =>
     applyPrefs({}, (slice) => withoutFolderPrefs(slice, ids)),
@@ -358,9 +427,27 @@ async function applyPrefs(
   }
 
   if (Object.keys(app).length > 0) {
-    stored = { ...stored, app: mergeAppSlice(stored.app, app) };
+    const folders = app.autoImport?.folders;
+    stored = {
+      ...stored,
+      app: mergeAppSlice(
+        stored.app,
+        folders
+          ? {
+              ...app,
+              autoImport: {
+                folders: withLibraryFolders(
+                  mergeAppSlice(stored.app).autoImport.folders,
+                  folderOwner(libraryId),
+                  WatchedFoldersSchema.parse(folders),
+                ),
+              },
+            }
+          : app,
+      ),
+    };
   }
-  const merged = mergePrefs(stored.app, pondSlice);
+  const merged = libraryPrefs(stored, pondSlice, libraryId);
   const shortcutChange = patch.shortcuts
     ? prepareGlobalShortcuts(merged.shortcuts.overrides)
     : null;

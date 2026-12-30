@@ -7,6 +7,7 @@ import { emitFeedback } from "./feedback";
 import { createManualSave } from "./manual-import";
 import { getPrefs, setPrefs } from "./prefs";
 import { remoteFolderClient } from "./remote-folders";
+import { adoptWatchedFolders } from "./watched-folder-owners";
 
 const autoImport = createAutoImport({
   libraryRoot,
@@ -30,6 +31,11 @@ const autoImport = createAutoImport({
 });
 
 export async function startAutoImport(): Promise<void> {
+  try {
+    await adoptWatchedFolders();
+  } catch (error) {
+    log.warn("[pond auto-import] folders without a Library not sorted", error);
+  }
   await autoImport.start();
   try {
     await claimLoggedImports((await autoImport.status()).folders);

@@ -374,6 +374,11 @@ export const WatchedFolderSchema = z.object({
   label: z.string().trim().min(1).max(80).nullable().catch(null),
   /** Set on a folder added from a link. Its `path` is then that link, not a folder on disk. */
   remote: RemoteFolderSchema.optional().catch(undefined),
+  /**
+   * The Library the folder was added in, the only one it imports into. Absent on a folder
+   * saved before folders had an owner, until a Library takes it.
+   */
+  libraryId: z.string().min(1).optional().catch(undefined),
 });
 
 export type WatchedFolder = z.infer<typeof WatchedFolderSchema>;
