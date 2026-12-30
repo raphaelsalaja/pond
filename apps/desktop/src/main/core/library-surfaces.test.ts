@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -19,9 +19,15 @@ import { refreshLibraryPlacement } from "../lib/library-placement";
 import { flushOpenFiles, queueOpenFile } from "../open-files";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { loadTrayContents } from "../tray-menu";
+import {
+  autoImportStatus,
+  startAutoImport,
+  stopAutoImport,
+} from "./auto-import";
 import { createFolder } from "./folders";
 import { startLibraryDisplacementWatch } from "./library-displacement";
 import { inOpenLibrary } from "./open-library";
+import { setPrefs } from "./prefs";
 import { openPreviewWindow } from "./preview-windows";
 
 function nativeAvailable(): boolean {
@@ -216,6 +222,52 @@ describe.skipIf(!nativeAvailable())(
         expect(await reached.promise).toBe(first);
       } finally {
         stop();
+      }
+    });
+
+    it("imports from a folder watched since launch into the Library shown", async () => {
+      const watched = join(root, "Watched");
+      mkdirSync(watched);
+      await setPrefs({
+        autoImport: {
+          folders: [
+            {
+              id: "watched",
+              path: watched,
+              enabled: true,
+              mode: "copy",
+              label: null,
+            },
+          ],
+        },
+      });
+      setLibraryHost("app");
+      const before = unplacedLibraryReads().length;
+
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+
+      try {
+        /** Launch starts the watching in no Library, and its scans run on a timer. */
+        await outsideLibrary(() => startAutoImport());
+        writeFileSync(join(watched, "tide.txt"), "High water at noon");
+
+        /** Each look moves the watcher's clock on, so the file settles and the next scan is due. */
+        const entry = await vi.waitFor(
+          async () => {
+            vi.advanceTimersByTime(1000);
+            const status = await outsideLibrary(() => autoImportStatus());
+            const found = status.folders[0]?.history[0];
+            if (!found) throw new Error("Nothing imported yet");
+            return found;
+          },
+          { timeout: 4000, interval: 10 },
+        );
+
+        expect(entry).toMatchObject({ name: "tide.txt", ok: true });
+        expect(unplacedLibraryReads().slice(before)).toEqual([]);
+      } finally {
+        await stopAutoImport();
+        vi.useRealTimers();
       }
     });
 
