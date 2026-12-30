@@ -35,6 +35,7 @@ function deps(over: Partial<SaveLinkDeps> = {}) {
     notify: () => {},
     now: () => clock,
     ready: async () => {},
+    inLibrary: (run) => run(),
     ...over,
   };
   vi.spyOn(d, "notify");
@@ -82,6 +83,41 @@ describe("createSaveLinkHandler", () => {
     );
     expect(d.addToFolder).toHaveBeenCalledWith("01F", ["s1"]);
     expect(d.notify).toHaveBeenCalledWith("Saved to Pond", "example.com");
+  });
+
+  it("saves, tags and files inside the Library, and nowhere else", async () => {
+    let inside = false;
+    const seen: Array<boolean> = [];
+    const d = deps({
+      inLibrary: async (run) => {
+        inside = true;
+        try {
+          await run();
+        } finally {
+          inside = false;
+        }
+      },
+      enqueue: async () => {
+        seen.push(inside);
+        return { id: "s1" };
+      },
+      addTags: async () => {
+        seen.push(inside);
+        return 1;
+      },
+      addToFolder: async () => {
+        seen.push(inside);
+        return { ok: true };
+      },
+    });
+
+    await createSaveLinkHandler(d)({
+      url: "https://example.com/a",
+      tags: ["posters"],
+      folderId: "01F",
+    });
+
+    expect(seen).toEqual([true, true, true]);
   });
 
   it("stops after 20 saves a minute", async () => {

@@ -1,4 +1,6 @@
 const { app, BrowserWindow, ipcMain, nativeImage } = require("electron");
+const { failOnUnplacedReads } = require("./lib/unplaced-reads.cjs");
+failOnUnplacedReads(app);
 const {
   mkdirSync,
   mkdtempSync,

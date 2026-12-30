@@ -1,5 +1,7 @@
 /** Runs each user journey in scripts/journeys against the built desktop app, in file order, in one throwaway Library. */
 const { app } = require("electron");
+const { failOnUnplacedReads } = require("./lib/unplaced-reads.cjs");
+failOnUnplacedReads(app);
 const { existsSync, readdirSync } = require("node:fs");
 const path = require("node:path");
 const {

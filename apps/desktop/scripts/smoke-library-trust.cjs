@@ -1,4 +1,6 @@
 const { app } = require("electron");
+const { failOnUnplacedReads } = require("./lib/unplaced-reads.cjs");
+failOnUnplacedReads(app);
 const assert = require("node:assert/strict");
 const {
   mkdirSync,

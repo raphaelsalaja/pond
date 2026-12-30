@@ -59,7 +59,7 @@ export async function getGlobalDb(): Promise<Db> {
 export async function getDb(): Promise<Db> {
   const guest = guestLibrary.getStore();
   if (guest) return guest.db;
-  if (host === "app" && !awaitsLibrary()) reportUnplacedRead();
+  if (host === "app" && !awaitsLibrary()) throw unplacedRead();
   return shownDb();
 }
 
@@ -76,31 +76,38 @@ function shownDb(): Promise<Db> {
 
 /** Each place in the app that read the index with no Library of its own, by where it was called from. */
 const unplacedReads = new Map<string, number>();
-/** Finding the caller costs a stack, so the app stops looking after this many reads. */
-const UNPLACED_READ_LOOKUPS = 1000;
-let unplacedReadLookups = 0;
 const UNPLACED_READ_FRAMES = 4;
+
+/** A read of the index the app made from outside any Library. */
+export class UnplacedLibraryReadError extends Error {
+  constructor() {
+    super("Pond couldn't tell which Library this was for.");
+    this.name = "UnplacedLibraryReadError";
+  }
+}
 
 /**
  * The app runs its work inside a Library: a window's call, a request, a scheduled job and
  * a Library's background work each enter one. A read from outside is a caller that was
- * missed. It is logged once, with where it came from, and still answered from the Library
- * shown, so a missed caller costs a line in the log and nothing else.
+ * missed, and it is refused: answering it from whichever Library is shown would read or
+ * edit the wrong one as soon as two can be open. Each caller is logged once, with where
+ * it came from.
  *
  * An agent's MCP server and `Pond --server` open one Library for their whole life and
- * never show a second, so "the Library this process has open" is exact there and is not
- * reported.
+ * never show a second, so "the Library this process has open" is exact there, and their
+ * reads are answered from it.
  */
-function reportUnplacedRead(): void {
-  if (unplacedReadLookups >= UNPLACED_READ_LOOKUPS) return;
-  unplacedReadLookups += 1;
-  const site = callerOutsideTheIndex(new Error("read with no Library").stack);
+function unplacedRead(): UnplacedLibraryReadError {
+  const error = new UnplacedLibraryReadError();
+  const site = callerOutsideTheIndex(error.stack);
   /** Two callers can share their first frame, so the whole trail names one. */
   const key = site.join(" < ");
   const seen = unplacedReads.get(key);
   unplacedReads.set(key, (seen ?? 0) + 1);
-  if (seen !== undefined) return;
-  log.error("[pond library] read with no Library of its own", site);
+  if (seen === undefined) {
+    log.error("[pond library] read with no Library of its own", site);
+  }
+  return error;
 }
 
 /**
@@ -116,7 +123,8 @@ function callerOutsideTheIndex(stack: string | undefined): Array<string> {
       (frame) =>
         frame.length > 0 &&
         !frame.includes("database/lifecycle.ts") &&
-        !frame.includes("reportUnplacedRead") &&
+        !frame.includes("unplacedRead") &&
+        !frame.includes("UnplacedLibraryReadError") &&
         !frame.startsWith("getDb ") &&
         !frame.includes("node:internal"),
     )

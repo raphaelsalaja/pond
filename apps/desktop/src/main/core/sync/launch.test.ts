@@ -23,7 +23,19 @@ function deps(input: {
     }),
     isOnline: () => input.online ?? true,
     isBlocked: () => input.blocked ?? false,
-    syncAll: async () => {},
+    inside: false,
+    ranInside: false,
+    syncAll: async () => {
+      d.ranInside = d.inside;
+    },
+    inLibrary: async (run: () => Promise<void>) => {
+      d.inside = true;
+      try {
+        await run();
+      } finally {
+        d.inside = false;
+      }
+    },
   };
   vi.spyOn(d, "syncAll");
   return d;
@@ -56,5 +68,11 @@ describe("startLaunchSync", () => {
     const d = deps({ launch: true });
     await expect(startLaunchSync(d)).resolves.toBe("started");
     expect(d.syncAll).toHaveBeenCalledOnce();
+  });
+
+  it("fetches in the Library shown, since launch runs in none", async () => {
+    const d = deps({ launch: true });
+    await startLaunchSync(d);
+    expect(d.ranInside).toBe(true);
   });
 });

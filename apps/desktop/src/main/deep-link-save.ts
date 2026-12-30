@@ -47,6 +47,8 @@ interface SaveLinkDeps {
   notify: (title: string, body: string) => void;
   now: () => number;
   ready: () => Promise<void>;
+  /** Runs the save in the Library the window shows: a link arrives from the system, outside any. */
+  inLibrary: (run: () => Promise<void>) => Promise<void>;
 }
 
 export function createSaveLinkHandler(deps: SaveLinkDeps) {
@@ -64,9 +66,11 @@ export function createSaveLinkHandler(deps: SaveLinkDeps) {
     const host = new URL(link.url).hostname;
     await deps.ready();
     try {
-      const { id } = await deps.enqueue(link.url, { trigger: TRIGGER });
-      if (link.tags.length > 0) await deps.addTags([id], link.tags, TRIGGER);
-      if (link.folderId) await deps.addToFolder(link.folderId, [id]);
+      await deps.inLibrary(async () => {
+        const { id } = await deps.enqueue(link.url, { trigger: TRIGGER });
+        if (link.tags.length > 0) await deps.addTags([id], link.tags, TRIGGER);
+        if (link.folderId) await deps.addToFolder(link.folderId, [id]);
+      });
       deps.notify("Saved to Pond", host);
     } catch (error) {
       log.warn("[pond deep-link] save failed", link.url, error);
@@ -93,4 +97,6 @@ export const handleSaveLink = createSaveLinkHandler({
     new Notification({ title, body, silent: true }).show(),
   now: Date.now,
   ready: () => libraryReady.promise,
+  inLibrary: async (run) =>
+    (await import("./core/open-library")).inShownLibrary(run),
 });

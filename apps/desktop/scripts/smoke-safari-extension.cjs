@@ -9,6 +9,8 @@
  * Run with: pnpm --filter @pond/desktop exec electron scripts/smoke-safari-extension.cjs
  */
 const { app } = require("electron");
+const { failOnUnplacedReads } = require("./lib/unplaced-reads.cjs");
+failOnUnplacedReads(app);
 const assert = require("node:assert/strict");
 const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");

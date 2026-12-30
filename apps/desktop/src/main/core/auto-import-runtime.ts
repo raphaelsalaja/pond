@@ -56,6 +56,13 @@ interface RemoteState {
 /** What watching folders needs from the rest of the app. */
 export interface AutoImportHost {
   libraryRoot(): string;
+  /**
+   * Keeps the Library the watching is started in. Every later scan runs through what this
+   * returns, so a file found after another Library opens is still imported into the first.
+   */
+  scope?(): <T>(run: () => T) => T;
+  /** Whether the Library the running code is in is still open. Inside a Library `libraryRoot` never changes, so only this tells a scan that its Library closed. */
+  stillOpen?(): boolean;
   readFolders(): Promise<ReadonlyArray<WatchedFolder>>;
   writeFolders(folders: ReadonlyArray<WatchedFolder>): Promise<void>;
   /** Imports one file as a Save owned by the folder it came from. */
@@ -137,13 +144,16 @@ export function createAutoImport(host: AutoImportHost) {
   let generation = 0;
   let edits: Promise<void> = Promise.resolve();
 
+  /** Whether the Library the running scan is in has closed. */
+  const closed = (): boolean => host.stillOpen?.() === false;
+
   function createFolderWorker(
     folder: WatchedFolder,
     root: string,
   ): Promise<FolderWorker> | null {
     const shared = {
       async ingest(input: { path: string; sourceId: string }) {
-        if (resolve(host.libraryRoot()) !== root) {
+        if (closed() || resolve(host.libraryRoot()) !== root) {
           throw new Error("The import library changed.");
         }
         return host.ingest({ ...input, folderId: folder.id });
@@ -226,6 +236,7 @@ export function createAutoImport(host: AutoImportHost) {
     const current = generation;
     await stopping;
     if (current !== generation) return;
+    const scope = host.scope?.() ?? (<T>(run: () => T): T => run());
     const root = resolve(host.libraryRoot());
     const folders = await host.readFolders();
     if (current !== generation) return;
@@ -257,11 +268,12 @@ export function createAutoImport(host: AutoImportHost) {
     workers = started;
     let scanning = false;
     const tick = async () => {
-      if (scanning || current !== generation) return;
+      /** A Library that closed has no more scans: the next start watches for the one that opened. */
+      if (scanning || current !== generation || closed()) return;
       scanning = true;
       try {
         for (const worker of started) {
-          if (current !== generation) return;
+          if (current !== generation || closed()) return;
           try {
             await worker.scan();
           } catch (error) {
@@ -274,7 +286,10 @@ export function createAutoImport(host: AutoImportHost) {
     };
     await labelWork("auto-import", tick);
     if (current === generation)
-      timer = setInterval(() => void labelWork("auto-import", tick), 1000);
+      timer = setInterval(
+        () => void scope(() => labelWork("auto-import", tick)),
+        1000,
+      );
   }
 
   /** Each watched folder with the imports logged for it, newest first. */

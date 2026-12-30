@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agentStreamRequest, ASSISTANT_MODELS } from "../../shared/assistant";
 import { sandboxAppPaths } from "../app-paths";
 import { guestLibrary, outsideLibrary } from "../database/guest";
 import { unplacedLibraryReads } from "../database/lifecycle";
@@ -12,12 +13,22 @@ import { apiRuntime } from "../http/api-runtime";
 import { createEnqueueHandler } from "../http/enqueue";
 import { libraryRoutes } from "../http/library";
 import { loadFileRingSnapshot } from "../ipc/file-ring-overlay";
+import { answerChatTurn } from "../ipc/handlers/agent-stream";
 import { loadQuickCaptureContents } from "../ipc/quick-capture-overlay";
+import { refreshLibraryPlacement } from "../lib/library-placement";
 import { flushOpenFiles, queueOpenFile } from "../open-files";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { loadTrayContents } from "../tray-menu";
+import {
+  autoImportStatus,
+  startAutoImport,
+  stopAutoImport,
+} from "./auto-import";
 import { createFolder } from "./folders";
+import { startLibraryDisplacementWatch } from "./library-displacement";
 import { inOpenLibrary } from "./open-library";
+import { setPrefs } from "./prefs";
+import { openPreviewWindow } from "./preview-windows";
 
 function nativeAvailable(): boolean {
   try {
@@ -164,6 +175,100 @@ describe.skipIf(!nativeAvailable())(
           read.site.includes("retrieveLibrary"),
         ),
       ).toEqual([]);
+    });
+
+    it("opens a preview window's Save from the Library shown", async () => {
+      setLibraryHost("app");
+
+      /** The Save is looked up, and not found, where an unplaced read is refused before it looks. */
+      await expect(
+        openPreviewWindow({ saveId: "gone", fileIndex: 0, kind: "detached" }),
+      ).rejects.toThrow("The Save no longer exists.");
+    });
+
+    it("runs a chat turn in the Library shown", async () => {
+      setLibraryHost("app");
+      const reached: Array<string | null> = [];
+
+      await answerChatTurn(
+        { postMessage() {}, close() {} },
+        agentStreamRequest.parse({
+          chatId: "chat",
+          requestId: "request",
+          provider: ASSISTANT_MODELS[0]?.id,
+          messages: [{ id: "message", role: "user", parts: [] }],
+        }),
+        new AbortController().signal,
+        async () => {
+          reached.push(entered());
+          return new Response(null);
+        },
+      );
+
+      expect(reached).toEqual([first]);
+    });
+
+    it("looks at the Saves in the Library shown when its folder goes missing", async () => {
+      setLibraryHost("app");
+      const reached = Promise.withResolvers<string | null>();
+      const stop = startLibraryDisplacementWatch(async () => {
+        reached.resolve(entered());
+      });
+
+      try {
+        rmSync(join(first, "metadata.json"));
+        outsideLibrary(() => refreshLibraryPlacement(first));
+
+        expect(await reached.promise).toBe(first);
+      } finally {
+        stop();
+      }
+    });
+
+    it("imports from a folder watched since launch into the Library shown", async () => {
+      const watched = join(root, "Watched");
+      mkdirSync(watched);
+      await setPrefs({
+        autoImport: {
+          folders: [
+            {
+              id: "watched",
+              path: watched,
+              enabled: true,
+              mode: "copy",
+              label: null,
+            },
+          ],
+        },
+      });
+      setLibraryHost("app");
+      const before = unplacedLibraryReads().length;
+
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+
+      try {
+        /** Launch starts the watching in no Library, and its scans run on a timer. */
+        await outsideLibrary(() => startAutoImport());
+        writeFileSync(join(watched, "tide.txt"), "High water at noon");
+
+        /** Each look moves the watcher's clock on, so the file settles and the next scan is due. */
+        const entry = await vi.waitFor(
+          async () => {
+            vi.advanceTimersByTime(1000);
+            const status = await outsideLibrary(() => autoImportStatus());
+            const found = status.folders[0]?.history[0];
+            if (!found) throw new Error("Nothing imported yet");
+            return found;
+          },
+          { timeout: 4000, interval: 10 },
+        );
+
+        expect(entry).toMatchObject({ name: "tide.txt", ok: true });
+        expect(unplacedLibraryReads().slice(before)).toEqual([]);
+      } finally {
+        await stopAutoImport();
+        vi.useRealTimers();
+      }
     });
 
     it("opens the Library the window shows at launch, with its paths and index together", async () => {

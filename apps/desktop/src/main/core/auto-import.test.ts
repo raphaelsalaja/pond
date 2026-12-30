@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -22,9 +23,19 @@ let album: { name: string; files: Array<string> } | RemoteFolderError = {
 };
 
 let stuck = new Set<string>();
+/** Whether the Library the watching was started for is still open. */
+let open = true;
+/** Set while the running code is inside the Library the watching was started for. */
+const inside = new AsyncLocalStorage<true>();
+let importedInside: Array<boolean> = [];
 
 const autoImport = createAutoImport({
   libraryRoot: () => join(root, "library"),
+  scope:
+    () =>
+    <T>(run: () => T): T =>
+      inside.run(true, run),
+  stillOpen: () => open,
   readFolders: async () => folders,
   async writeFolders(next) {
     folders = next;
@@ -32,6 +43,7 @@ const autoImport = createAutoImport({
   async ingest({ path, folderId }) {
     const contents = await readFile(path, "utf8");
     imported.push(contents);
+    importedInside.push(inside.getStore() === true);
     owners.push(`${contents}:${folderId}`);
     return { ok: true, id: `save-${imported.length}` };
   },
@@ -107,6 +119,8 @@ beforeEach(async () => {
   owners = [];
   album = { name: "Screenshots", files: [] };
   stuck = new Set();
+  open = true;
+  importedInside = [];
 });
 
 afterEach(async () => {
@@ -151,6 +165,41 @@ it("keeps every added folder and imports from each of them", async () => {
   );
   expect(imported.toSorted()).toEqual(["mood", "shot"]);
   expect(owners.toSorted()).toEqual([`mood:${first.id}`, `shot:${second.id}`]);
+});
+
+it("imports a file found by a later scan into the Library the watching was started for", async () => {
+  const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
+  vi.useFakeTimers({ toFake: [...WATCHER_CLOCK] });
+  await autoImport.edit((current) => addWatchedFolder(current, inspiration));
+
+  vi.setSystemTime(Date.now() + 5000);
+  await scanned(() => expect(imported).toEqual(["mood"]), 5000);
+
+  /** The timer that ran this scan was called from outside any Library, as the system calls it. */
+  expect(importedInside).toEqual([true]);
+});
+
+it("imports nothing more once its Library has closed", async () => {
+  const inspiration = await folderWith("Inspiration", "moodboard.txt", "mood");
+  vi.useFakeTimers({ toFake: [...WATCHER_CLOCK] });
+  await autoImport.edit((current) => addWatchedFolder(current, inspiration));
+  vi.setSystemTime(Date.now() + 5000);
+  await scanned(() => expect(imported).toEqual(["mood"]), 5000);
+
+  open = false;
+  await writeFile(join(inspiration, "late.txt"), "late");
+  vi.setSystemTime(Date.now() + 5000);
+  /** Forty scans come due, with time between them for one to read the folder. */
+  let looks = 0;
+  await scanned(() => {
+    looks += 1;
+    expect(looks).toBeGreaterThan(40);
+  }, 5000);
+  expect(imported).toEqual(["mood"]);
+
+  /** The file was there to import all along. */
+  open = true;
+  await scanned(() => expect(imported).toEqual(["mood", "late"]), 5000);
 });
 
 it("adds nothing when the folder is already watched", async () => {
