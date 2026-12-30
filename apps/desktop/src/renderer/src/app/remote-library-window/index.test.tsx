@@ -1,4 +1,5 @@
 import type { ApiSave } from "@pond/schema/api";
+import { normalizeLabelName } from "@pond/schema/label-name";
 import type {
   RemoteFolder,
   RemoteTag,
@@ -72,8 +73,27 @@ function fakeApi() {
   const heldList = { until: Promise.resolve() };
   /** Holds the next read of the folders only; later reads answer at once. */
   const heldFolders = { until: Promise.resolve() };
-  const reads = { list: 0, folders: 0 };
+  /** Holds the next tag edit's answer after the server applied it. */
+  const heldTags = { until: Promise.resolve() };
+  const reads = { list: 0, folders: 0, tags: 0 };
   let connected = false;
+  /** Takes a tag off the list and off every Save, or puts another name in its place. */
+  const retag = (from: string, to: string | null) => {
+    const gone = tagList.findIndex((entry) => entry.name === from);
+    if (gone === -1) return 0;
+    tagList.splice(gone, 1);
+    let changed = 0;
+    for (const save of stored) {
+      if (!save.tags.includes(from)) continue;
+      changed += 1;
+      save.tags = [
+        ...new Set(
+          save.tags.flatMap((tag) => (tag === from ? (to ? [to] : []) : [tag])),
+        ),
+      ];
+    }
+    return Math.max(changed, 1);
+  };
   const api: RemoteLibraryApi = {
     state: async () =>
       connected
@@ -156,7 +176,17 @@ function fakeApi() {
         ...save.tags.filter((tag) => !remove.includes(tag)),
         ...add.filter((tag) => !save.tags.includes(tag)),
       ];
-      return { ok: true, save: { ...save } };
+      for (const name of add) {
+        if (!tagList.some((entry) => entry.name === name)) {
+          tagList.push({ name, count: 1, starred: false });
+        }
+      }
+      /** The server read the Save back at this moment, however late the answer arrives. */
+      const read = { ...save, tags: [...save.tags] };
+      const wait = heldTags.until;
+      heldTags.until = Promise.resolve();
+      await wait;
+      return { ok: true, save: read };
     },
     async editMany(input) {
       calls.push(`many ${JSON.stringify(input)}`);
@@ -243,14 +273,17 @@ function fakeApi() {
       await wait;
       return { ok: true, folders };
     },
-    tags: async () => ({
-      ok: true,
-      tags: tagList.map((tag) => ({ ...tag })),
-      groups: groupList.map((group) => ({
-        name: group.name,
-        tagNames: [...group.tagNames],
-      })),
-    }),
+    async tags() {
+      reads.tags += 1;
+      return {
+        ok: true,
+        tags: tagList.map((tag) => ({ ...tag })),
+        groups: groupList.map((group) => ({
+          name: group.name,
+          tagNames: [...group.tagNames],
+        })),
+      };
+    },
     async organize(input) {
       calls.push(JSON.stringify(input));
       if (input.kind === "view.create") {
@@ -271,27 +304,54 @@ function fakeApi() {
         );
       }
       if (input.kind === "tag.rename") {
+        /** The main process refuses a rename onto another tag; the server stores the name stripped. */
+        const to = normalizeLabelName(input.to);
+        if (
+          tagList.some(
+            (entry) => entry.name !== input.from && entry.name === to,
+          )
+        ) {
+          return {
+            ok: false,
+            error: "A tag with that name already exists. Merge them instead.",
+          };
+        }
         const tag = tagList.find((entry) => entry.name === input.from);
-        if (tag) tag.name = input.to;
+        if (!tag || tag.name === to) return { ok: true, affected: 0 };
+        const { count } = tag;
+        retag(input.from, to);
+        tagList.push({ name: to, count, starred: false });
+        return { ok: true, affected: count };
       }
       if (input.kind === "tag.merge") {
+        /** The main process refuses these two before the server is asked. */
+        if (input.from.includes(input.to)) {
+          return { ok: false, error: "Choose a different tag to merge into." };
+        }
         if (!tagList.some((entry) => entry.name === input.to)) {
-          return { ok: false, error: "No tag has that name." };
+          return {
+            ok: false,
+            error: "No tag has that name. Choose one from the list.",
+          };
         }
-        for (const name of input.from) {
-          tagList.splice(
-            tagList.findIndex((entry) => entry.name === name),
-            1,
-          );
-        }
+        let affected = 0;
+        for (const name of input.from) affected += retag(name, input.to);
+        return { ok: true, affected };
       }
       if (input.kind === "tag.delete") {
-        tagList.splice(
-          tagList.findIndex((entry) => entry.name === input.name),
-          1,
-        );
+        return { ok: true, affected: retag(input.name, null) };
       }
       if (input.kind === "group.create") {
+        if (
+          groupList.some(
+            (entry) => entry.name.toLowerCase() === input.name.toLowerCase(),
+          )
+        ) {
+          return {
+            ok: false,
+            error: "A tag group with that name already exists.",
+          };
+        }
         groupList.push({ name: input.name, tagNames: [] });
       }
       if (input.kind === "group.add") {
@@ -301,17 +361,19 @@ function fakeApi() {
       }
       if (input.kind === "group.remove") {
         const group = groupList.find((entry) => entry.name === input.group);
-        group?.tagNames.splice(group.tagNames.indexOf(input.tag), 1);
+        if (!group) return { ok: false, error: "Tag or tag group not found." };
+        /** The server answers ok for a tag that isn't in the group. */
+        group.tagNames = group.tagNames.filter((tag) => tag !== input.tag);
       }
       if (input.kind === "group.rename") {
         const group = groupList.find((entry) => entry.name === input.from);
-        if (group) group.name = input.to;
+        if (!group) return { ok: false, error: "Tag group not found." };
+        group.name = input.to;
       }
       if (input.kind === "group.delete") {
-        groupList.splice(
-          groupList.findIndex((entry) => entry.name === input.name),
-          1,
-        );
+        const gone = groupList.findIndex((entry) => entry.name === input.name);
+        if (gone === -1) return { ok: false, error: "Tag group not found." };
+        groupList.splice(gone, 1);
       }
       if (input.kind === "folder.create") {
         if (input.name === "Refused") {
@@ -355,7 +417,7 @@ function fakeApi() {
           );
         }
       }
-      return { ok: true };
+      return { ok: true, affected: null };
     },
     openUrl: async () => {},
   };
@@ -375,7 +437,21 @@ function fakeApi() {
     heldFolders.until = gate.promise;
     return gate.resolve;
   };
-  return { api, calls, hold, holdList, holdFolders, reads, stored };
+  const holdTags = () => {
+    const gate = Promise.withResolvers<void>();
+    heldTags.until = gate.promise;
+    return gate.resolve;
+  };
+  return {
+    api,
+    calls,
+    hold,
+    holdList,
+    holdFolders,
+    holdTags,
+    reads,
+    stored,
+  };
 }
 
 let container: HTMLDivElement;
@@ -461,6 +537,32 @@ async function choose(trigger: string, item: string) {
   if (!entry) throw new Error(`No menu item ${item}`);
   await act(async () => entry.click());
   await settle();
+}
+
+/** Opens a row's menu, then a submenu in it, and picks one of the submenu's rows. */
+async function chooseIn(trigger: string, submenu: string, item: string) {
+  await choose(trigger, submenu);
+  const entry = [
+    ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find((element) => element.textContent?.trim() === item);
+  if (!entry) throw new Error(`No menu item ${item} under ${submenu}`);
+  await act(async () => entry.click());
+  await settle();
+}
+
+/** The names a submenu offers, once it is open. */
+function offered(except: ReadonlyArray<string>) {
+  return [
+    ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].flatMap((element) => {
+    const name = element.textContent?.trim() ?? "";
+    return except.includes(name) ? [] : [name];
+  });
+}
+
+/** Everything the Tags sidebar shows, with the note under its list. */
+function tagsSection() {
+  return container.querySelector('nav[aria-label="Tags"]')?.textContent ?? "";
 }
 
 /** Types into the open prompt and confirms it. */
@@ -1043,15 +1145,39 @@ describe("Remote Library window", () => {
     );
     expect(sidebarRows("Tags")).toEqual(["coastal3", "shore1"]);
 
-    /** A refused merge keeps its dialog open with the server's reason. */
+    /** Merging offers only the other tags, asks first, and sends nothing on Cancel. */
     await choose("Actions for tag shore", "Merge Into");
-    await answer("no-such-tag", "Merge");
-    expect(document.body.textContent).toContain("No tag has that name.");
+    expect(
+      offered([
+        "Rename",
+        "Merge Into",
+        "Add to Group",
+        "New Smart Folder",
+        "Remove Tag",
+      ]),
+    ).toEqual(["coastal"]);
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    await settle();
+    await chooseIn("Actions for tag shore", "Merge Into", "coastal");
+    const question = document.body.querySelector('[role="alertdialog"]');
+    expect(question?.textContent).toContain('Merge "shore" Into "coastal"');
+    expect(question?.textContent).toContain(
+      '1 Save changes from "shore" to "coastal", and "shore" is removed.',
+    );
+    expect(question?.textContent).toContain(
+      "This can't be undone from this window.",
+    );
     await act(async () => dialogButton("Cancel").click());
     await settle();
+    expect(calls.some((call) => call.includes("tag.merge"))).toBe(false);
 
-    await choose("Actions for tag shore", "Merge Into");
-    await answer("coastal", "Merge");
+    await chooseIn("Actions for tag shore", "Merge Into", "coastal");
+    await act(async () => dialogButton("Merge").click());
+    await settle();
     expect(calls).toContain(
       '{"kind":"tag.merge","from":["shore"],"to":"coastal"}',
     );
@@ -1071,6 +1197,154 @@ describe("Remote Library window", () => {
     await settle();
     expect(calls).toContain('{"kind":"tag.delete","name":"coastal"}');
     expect(sidebarRows("Tags")).toEqual([]);
+  });
+
+  it("asks before a rename onto another tag's name, and sends it as a merge", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    await choose("Actions for tag seaside", "Rename");
+    await answer(" Coastal ", "Rename");
+    /** Nothing is sent until the merge is confirmed. */
+    expect(calls.some((call) => call.includes('"kind":"tag.'))).toBe(false);
+    const question = document.body.querySelector('[role="alertdialog"]');
+    expect(question?.textContent).toContain('Merge "seaside" Into "coastal"');
+    expect(question?.textContent).toContain(
+      "This can't be undone from this window.",
+    );
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+    expect(calls.some((call) => call.includes('"kind":"tag.'))).toBe(false);
+    expect(sidebarRows("Tags")).toEqual(["coastal3", "seaside1"]);
+
+    await choose("Actions for tag seaside", "Rename");
+    await answer("coastal", "Rename");
+    await act(async () => dialogButton("Merge").click());
+    await settle();
+    expect(calls).toContain(
+      '{"kind":"tag.merge","from":["seaside"],"to":"coastal"}',
+    );
+    expect(calls.some((call) => call.includes("tag.rename"))).toBe(false);
+    expect(sidebarRows("Tags")).toEqual(["coastal3"]);
+  });
+
+  it("shows a tag's name as the server stored it, and says when nothing changed", async () => {
+    const { api, calls } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    /** The server strips what a tag name can't hold, so the window says what it kept. */
+    await choose("Actions for tag seaside", "Rename");
+    await answer("R&D", "Rename");
+    expect(calls).toContain('{"kind":"tag.rename","from":"seaside","to":"RD"}');
+    expect(sidebarRows("Tags")).toEqual(["coastal3", "RD1"]);
+    expect(tagsSection()).toContain('Renamed to "RD".');
+
+    /** A name with nothing left once stripped is refused before anything is sent. */
+    await choose("Actions for tag RD", "Rename");
+    await answer("!!!", "Rename");
+    expect(document.body.textContent).toContain(
+      "Enter a tag name with letters or numbers.",
+    );
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+
+    /** The same name once stored changes nothing, and the dialog says so instead of closing. */
+    const before = calls.length;
+    await choose("Actions for tag coastal", "Rename");
+    await answer("coastal!", "Rename");
+    expect(calls.slice(before)).toEqual([
+      '{"kind":"tag.rename","from":"coastal","to":"coastal"}',
+    ]);
+    expect(document.body.textContent).toContain(
+      "Nothing changed on the server.",
+    );
+    expect(
+      document.body.querySelector<HTMLInputElement>('[role="dialog"] input'),
+    ).not.toBeNull();
+  });
+
+  it("says nothing changed when a tag was removed elsewhere, and drops it from the list", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    /** Another client removes the tag while this window still lists it. */
+    await api.organize({ kind: "tag.delete", name: "seaside" });
+
+    await choose("Actions for tag seaside", "Remove Tag");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(document.body.textContent).toContain(
+      "Nothing changed on the server.",
+    );
+    expect(sidebarRows("Tags")).toEqual(["coastal3"]);
+  });
+
+  it("refuses a second tag group of the same name in the dialog", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("New Group").click());
+    await settle();
+    await answer("Places", "Create");
+    await act(async () => button("New Group").click());
+    await settle();
+    await answer("places", "Create");
+    expect(document.body.textContent).toContain(
+      "A tag group with that name already exists.",
+    );
+    expect(sidebarRows("Tag Groups")).toEqual(["Places0"]);
+  });
+
+  it("reads the tags again only after an edit that changes a Save's tags", async () => {
+    const { api, reads } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+
+    const before = reads.tags;
+    await act(async () =>
+      details()
+        ?.querySelector<HTMLElement>('[role="radio"][aria-label="4 Stars"]')
+        ?.click(),
+    );
+    await settle();
+    expect(reads.tags).toBe(before);
+
+    await type(field("Add Tag"), "dock");
+    await submit(field("Add Tag"));
+    expect(reads.tags).toBe(before + 1);
+    expect(sidebarRows("Tags")).toContain("dock1");
+  });
+
+  it("keeps a renamed tag when an older tag edit's answer arrives after it", async () => {
+    const { api, holdTags } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    await type(field("Add Tag"), "seaside");
+    await submit(field("Add Tag"));
+    expect(tagNames()).toEqual(["seaside"]);
+
+    /** The server applies the edit and reads the Save back, but the answer is slow. */
+    const release = holdTags();
+    await type(field("Add Tag"), "dock");
+    await act(async () => {
+      field("Add Tag").form?.requestSubmit();
+    });
+
+    await choose("Actions for tag seaside", "Rename");
+    await answer("shore", "Rename");
+    expect(tagNames()).toEqual(["shore", "dock"]);
+
+    /** The slow answer still names the tag "seaside"; it must not put that back. */
+    await act(async () => release());
+    await settle();
+    await settle();
+    expect(tagNames()).toEqual(["shore", "dock"]);
   });
 
   it("makes tag groups and moves tags in and out of them", async () => {

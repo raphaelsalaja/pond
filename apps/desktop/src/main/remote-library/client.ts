@@ -22,11 +22,13 @@ import type {
   ApiView,
 } from "@pond/schema/api";
 import type { JsonValue } from "@pond/schema/json";
+import { labelKey, tagKey } from "@pond/schema/label-name";
 import { z } from "zod";
 import {
   REMOTE_BROWSE_LIMIT,
   REMOTE_LIBRARY_PAGE_SIZE,
   REMOTE_SERVER_DEFAULT_PORT,
+  REMOTE_TAG_NAME_ERROR,
 } from "../../shared/remote-library-contracts";
 import type {
   RemoteBulkEdit,
@@ -118,6 +120,9 @@ const ViewListSchema = z.array(ApiViewSchema);
 const TagGroupListSchema = z.array(
   z.object({ name: z.string(), tagNames: z.array(z.string()) }),
 );
+
+/** What the server's tag operations answer with: how many Saves and tags they changed. */
+const AffectedSchema = z.object({ affected: z.number() });
 
 /** What the server's preview of an operation answers with. */
 const OperationPreviewSchema = z.object({
@@ -222,6 +227,11 @@ function organizeRequest(change: RemoteOrganize): OperationRequest {
     case "view.delete":
       return { operation: "savedViews.delete", arguments: { id: change.id } };
   }
+}
+
+/** A change the client won't send, with the reason for the dialog. */
+function refuse(message: string) {
+  return new RemoteLibraryError(message, "response");
 }
 
 /** A server from before it offered an operation says so in words the person can act on. */
@@ -649,14 +659,57 @@ export function createRemoteLibraryClient(options: RemoteLibraryClientOptions) {
     }
   }
 
-  /** Changes a folder, tag or tag group in the Library the window connected to. */
-  async function organize(
+  /**
+   * Refuses a change the server would quietly turn into another one. The server merges on a rename
+   * to a name in use, renames on a merge into a tag that doesn't exist, and answers a second
+   * group of the same name as if it made one.
+   */
+  async function refuseSurprise(
     libraryId: string,
     change: RemoteOrganize,
   ): Promise<void> {
-    await withUpdateHint(() =>
+    if (change.kind === "group.create") {
+      const wanted = change.name.toLowerCase();
+      const groups = await tagGroups(libraryId);
+      if (groups.some((group) => group.name.trim().toLowerCase() === wanted)) {
+        throw refuse("A tag group with that name already exists.");
+      }
+      return;
+    }
+    if (change.kind !== "tag.rename" && change.kind !== "tag.merge") return;
+    const target = labelKey(change.to);
+    if (!target) throw refuse(REMOTE_TAG_NAME_ERROR);
+    const sources = new Set(
+      (change.kind === "tag.merge" ? change.from : [change.from]).map(tagKey),
+    );
+    const taken = (await tags()).some((tag) => tagKey(tag.name) === target);
+    if (change.kind === "tag.merge") {
+      if (sources.has(target)) {
+        throw refuse("Choose a different tag to merge into.");
+      }
+      if (!taken)
+        throw refuse("No tag has that name. Choose one from the list.");
+      return;
+    }
+    if (taken && !sources.has(target)) {
+      throw refuse("A tag with that name already exists. Merge them instead.");
+    }
+  }
+
+  /**
+   * Changes a folder, tag or tag group in the Library the window connected to.
+   * `affected` is how many records the server says it changed, when it says.
+   */
+  async function organize(
+    libraryId: string,
+    change: RemoteOrganize,
+  ): Promise<{ affected: number | null }> {
+    await refuseSurprise(libraryId, change);
+    const answer = await withUpdateHint(() =>
       operate(libraryId, organizeRequest(change), ApiJsonSchema),
     );
+    const counted = AffectedSchema.safeParse(answer);
+    return { affected: counted.success ? counted.data.affected : null };
   }
 
   /** Creates a folder at the top level of the Library the window connected to. */

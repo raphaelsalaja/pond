@@ -1,4 +1,6 @@
+import { normalizeLabelName, tagKey } from "@pond/schema/label-name";
 import { Dialog } from "@pond/ui";
+import { REMOTE_TAG_NAME_ERROR } from "@shared/remote-library-contracts";
 import type {
   RemoteLibraryApi,
   RemoteOrganizeInput,
@@ -18,6 +20,10 @@ import type { SidebarAction } from "../sidebar";
 
 /** The most tags the sidebar lists, most used first. */
 const SHOWN_TAGS = 200;
+
+/** Said when the server answers that it changed nothing: the name was the same once stored, or the tag is gone. */
+const NOTHING_CHANGED =
+  "Nothing changed on the server. The tag may have that name already, or it was renamed or removed elsewhere.";
 
 interface TagManagerProps {
   api: RemoteLibraryApi;
@@ -40,12 +46,61 @@ export function TagManager({
   onChanged,
 }: TagManagerProps) {
   const [error, setError] = useState<string | null>(null);
+  /** What the server did when it differs from what was typed, such as a name it stored with characters removed. */
+  const [note, setNote] = useState<string | null>(null);
 
   /** A refusal is thrown, so the dialog stays open and shows the reason. */
   const send = async (input: RemoteOrganizeInput, gone?: RemoteScope) => {
+    setNote(null);
     const result = await api.organize(input);
     if (!result.ok) throw new Error(result.error);
     await onChanged(gone);
+    /** The lists were read again first, so a tag that is gone no longer shows behind the message. */
+    if (input.kind.startsWith("tag.") && result.affected === 0) {
+      throw new Error(NOTHING_CHANGED);
+    }
+  };
+
+  /**
+   * Merging rewrites every Save with the tag and removes the tag, and this window can't undo it,
+   * so it asks first and says how many Saves change.
+   */
+  const confirmMerge = (from: RemoteTag, to: string) =>
+    Dialog.confirm({
+      title: `Merge "${from.name}" Into "${to}"`,
+      description: `${from.count} ${
+        from.count === 1 ? "Save changes" : "Saves change"
+      } from "${from.name}" to "${to}", and "${from.name}" is removed. This can't be undone from this window.`,
+      confirmLabel: "Merge",
+      confirmVariant: "destructive",
+      onConfirm: () =>
+        send(
+          { kind: "tag.merge", from: [from.name], to },
+          { kind: "tag", name: from.name },
+        ),
+    });
+
+  /** Renames a tag. A name another tag has would merge the two, so that is asked as a merge. */
+  const rename = async (tag: RemoteTag, typed: string) => {
+    const stored = normalizeLabelName(typed);
+    if (!stored) throw new Error(REMOTE_TAG_NAME_ERROR);
+    const other = tags.find(
+      (entry) =>
+        entry.name !== tag.name && tagKey(entry.name) === tagKey(stored),
+    );
+    if (other) {
+      confirmMerge(tag, other.name);
+      return;
+    }
+    await send(
+      { kind: "tag.rename", from: tag.name, to: stored },
+      { kind: "tag", name: tag.name },
+    );
+    if (stored !== typed.trim()) {
+      setNote(
+        `Renamed to "${stored}". Tag names keep letters, numbers, spaces and / : . -`,
+      );
+    }
   };
 
   /** A change with no dialog to hold its refusal shows it under the groups instead. */
@@ -79,70 +134,79 @@ export function TagManager({
       onConfirm: (value) => send(options.change(value), options.gone),
     });
 
-  const tagActions = (name: string): Array<SidebarAction> => [
-    {
-      label: "Rename",
-      run: () =>
-        ask({
-          title: "Rename Tag",
-          placeholder: "Tag name",
-          initialValue: name,
-          confirmLabel: "Rename",
-          change: (to) => ({ kind: "tag.rename", from: name, to }),
-          gone: { kind: "tag", name },
-        }),
-    },
-    {
-      label: "Merge Into",
-      run: () =>
-        ask({
-          title: `Merge "${name}" Into`,
-          placeholder: "Tag name",
-          confirmLabel: "Merge",
-          change: (to) => ({ kind: "tag.merge", from: [name], to }),
-          gone: { kind: "tag", name },
-        }),
-    },
-    {
-      label: "Add to Group",
-      run: () =>
-        ask({
-          title: `Add "${name}" to Group`,
-          placeholder: "Group name",
-          confirmLabel: "Add",
-          change: (group) => ({ kind: "group.add", tag: name, group }),
-        }),
-    },
-    {
-      label: "New Smart Folder",
-      run: () =>
-        ask({
-          title: "New Smart Folder",
-          placeholder: "Smart Folder name",
-          initialValue: name,
-          confirmLabel: "Create",
-          change: (value) => ({
-            kind: "view.create",
-            name: value,
-            from: { kind: "tag", name },
+  const tagActions = (tag: RemoteTag): Array<SidebarAction> => {
+    const { name } = tag;
+    /** Only tags that exist are offered: the server would rename this tag to any other name sent. */
+    const others = tags
+      .filter((entry) => entry.name !== name)
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b));
+    return [
+      {
+        label: "Rename",
+        run: () =>
+          Dialog.prompt({
+            title: "Rename Tag",
+            placeholder: "Tag name",
+            initialValue: name,
+            confirmLabel: "Rename",
+            confirmVariant: "primary",
+            emptyError: "Enter a name.",
+            onConfirm: (typed) => rename(tag, typed),
           }),
-        }),
-    },
-    {
-      label: "Remove Tag",
-      destructive: true,
-      separated: true,
-      /** The same question the Library window asks before it removes a tag. */
-      run: () =>
-        Dialog.confirm({
-          title: "Remove Tag",
-          description: `"${name}" will be removed from every save.`,
-          confirmLabel: "Remove",
-          onConfirm: () =>
-            send({ kind: "tag.delete", name }, { kind: "tag", name }),
-        }),
-    },
-  ];
+      },
+      ...(others.length > 0
+        ? [
+            {
+              label: "Merge Into",
+              choices: others.map((to) => ({
+                label: to,
+                run: () => confirmMerge(tag, to),
+              })),
+            },
+          ]
+        : []),
+      {
+        label: "Add to Group",
+        run: () =>
+          ask({
+            title: `Add "${name}" to Group`,
+            placeholder: "Group name",
+            confirmLabel: "Add",
+            change: (group) => ({ kind: "group.add", tag: name, group }),
+          }),
+      },
+      {
+        label: "New Smart Folder",
+        run: () =>
+          ask({
+            title: "New Smart Folder",
+            placeholder: "Smart Folder name",
+            initialValue: name,
+            confirmLabel: "Create",
+            change: (value) => ({
+              kind: "view.create",
+              name: value,
+              from: { kind: "tag", name },
+            }),
+          }),
+      },
+      {
+        label: "Remove Tag",
+        destructive: true,
+        separated: true,
+        /** The same question the Library window asks before it removes a tag. */
+        run: () =>
+          Dialog.confirm({
+            title: "Remove Tag",
+            description: `"${name}" will be removed from every save.`,
+            confirmLabel: "Remove",
+            onConfirm: () =>
+              send({ kind: "tag.delete", name }, { kind: "tag", name }),
+          }),
+      },
+    ];
+  };
 
   const groupActions = (name: string): Array<SidebarAction> => [
     {
@@ -187,11 +251,12 @@ export function TagManager({
             name={tag.name}
             count={tag.count}
             subject={`tag ${tag.name}`}
-            actions={tagActions(tag.name)}
+            actions={tagActions(tag)}
             {...open(tag.name)}
           />
         ))}
       >
+        {note ? <SidebarNote>{note}</SidebarNote> : null}
         {tags.length > shown.length ? (
           <SidebarNote>
             Showing the {shown.length} most used of {tags.length} tags.
