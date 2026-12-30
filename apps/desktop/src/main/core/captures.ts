@@ -22,6 +22,7 @@ import { emitFeedback } from "./feedback";
 import { folderIdsForSave } from "./folder-memberships";
 import { runLibraryTransfer } from "./library-transfers";
 import { createManualSave } from "./manual-import";
+import { libraryStillOpen } from "./open-library";
 import { enqueue } from "./pipeline/enqueue";
 import type { EnqueueOptions } from "./pipeline/enqueue-input";
 import { fileCapturedCollections } from "./sync/captured-collections";
@@ -59,6 +60,7 @@ export function onCaptureComplete(
 
 export const captures = createCaptureQueue({
   root: libraryRoot,
+  stillOpen: libraryStillOpen,
   readStored: readCaptureQueue,
   writeStored: writeCaptureQueue,
   transfer: runLibraryTransfer,

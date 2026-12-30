@@ -113,11 +113,10 @@ export async function startBackgroundServices(
     log.warn("[pond] locked Note sweep failed", cause),
   );
   await startScheduledFetching();
-  void captures
-    .recover()
-    .catch((cause: unknown) =>
-      log.warn("[pond] capture recovery failed", cause),
-    );
+  /** A capture left unfinished belongs to the Library it was accepted in, and resumes there. */
+  void inOpenLibrary(() => captures.recover()).catch((cause: unknown) =>
+    log.warn("[pond] capture recovery failed", cause),
+  );
   /** Saves the browser extension sent while Pond was closed. */
   takeQueuedSaves(queuedSavesPath());
   /** Safari's handler can only write inside the App Group container, which `startNativeServers` has asked for by now. */

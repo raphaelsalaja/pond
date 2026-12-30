@@ -58,6 +58,8 @@ export async function applyAfterSave(
 
 export interface CaptureQueuePorts {
   root(): string;
+  /** Whether the Library the running code is in is still open. Inside a Library `root` never changes, so only this tells a job that its Library closed. */
+  stillOpen?: () => boolean;
   readStored?: (path: string) => Promise<string>;
   writeStored?: (path: string, value: string) => Promise<void>;
   process(
@@ -189,13 +191,17 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
       }),
     );
   }
+  /** Whether the job's Library is no longer the one to work on: another is open, or its own has closed. */
+  function elsewhere(job: Job): boolean {
+    return ports.root() !== job.library || ports.stillOpen?.() === false;
+  }
   function run(job: Job) {
     const key = path(job.library, job.draft.id);
     if (active.has(key)) return;
     const work = serial
       .then(() =>
         ports.transfer(async () => {
-          if (ports.root() !== job.library) return;
+          if (elsewhere(job)) return;
           if (existsSync(`${key}.cancel`)) {
             job.state = "cancelled";
             await persist(job);
@@ -210,7 +216,7 @@ export function createCaptureQueue(ports: CaptureQueuePorts) {
                 job.state = "cancelled";
                 break;
               }
-              if (ports.root() !== job.library) {
+              if (elsewhere(job)) {
                 throw new Error(
                   "Open the original library to resume this capture.",
                 );
