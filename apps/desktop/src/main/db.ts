@@ -6,6 +6,7 @@ export {
   openLibrary,
   openLibraryIndex,
   setLibraryHost,
+  shownLibrary,
   setWriteScope,
 } from "./database/lifecycle";
 export { initializePondSchema } from "./database/pond-schema";

@@ -23,9 +23,10 @@ import {
   readHolder,
   writeLockFile,
 } from "../core/library-holder";
-import { inOpenLibrary } from "../core/open-library";
+import { inOpenLibrary, inShownLibrary } from "../core/open-library";
+import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
-import { guestLibrary } from "./guest";
+import { guestLibrary, outsideLibrary } from "./guest";
 import {
   closeDb,
   getDb,
@@ -34,6 +35,7 @@ import {
   releaseHeldLibrary,
   retakeLostLibrary,
   setLibraryHost,
+  shownLibrary,
 } from "./lifecycle";
 
 function nativeAvailable(): boolean {
@@ -188,6 +190,64 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(next).not.toBe(first);
     expect(next.select({ id: saves.id }).from(saves).all()).toEqual([]);
     expect(existsSync(join(resolvePaths().savesDir, "late.info"))).toBe(false);
+  });
+
+  it("runs a window's call as it always has while no Library is open, and opens none", async () => {
+    expect(shownLibrary()).toBeNull();
+    const inside = await inShownLibrary(async () => guestLibrary.getStore());
+    expect(inside).toBeUndefined();
+    expect(shownLibrary()).toBeNull();
+  });
+
+  it("keeps a window's call in the Library shown when it started", async () => {
+    const first = await getDb();
+
+    await inShownLibrary(async () => {
+      closeDb();
+      invalidatePaths();
+      resolvePaths(join(root, "Next.pond"), appData);
+      expect(await getDb()).toBe(first);
+    });
+
+    expect(await getDb()).not.toBe(first);
+  });
+
+  it("changes Library outside the Library that asked, so what follows works on the new one", async () => {
+    const first = await getDb();
+
+    const next = await inShownLibrary(() =>
+      serializeLocationChange(async () => {
+        closeDb();
+        invalidatePaths();
+        resolvePaths(join(root, "Next.pond"), appData);
+        return getDb();
+      }),
+    );
+
+    expect(next).not.toBe(first);
+    expect(next.$raw.open).toBe(true);
+    expect(await getDb()).toBe(next);
+  });
+
+  it("starts work that outlives a Library with no Library of its own", async () => {
+    await getDb();
+    const fired = Promise.withResolvers<[unknown, unknown]>();
+
+    await inShownLibrary(async () => {
+      const kept = Promise.withResolvers<unknown>();
+      setImmediate(() => kept.resolve(guestLibrary.getStore()));
+      outsideLibrary(() =>
+        setImmediate(() => {
+          void kept.promise.then((inside) =>
+            fired.resolve([inside, guestLibrary.getStore()]),
+          );
+        }),
+      );
+    });
+
+    const [inside, outside] = await fired.promise;
+    expect(inside).toMatchObject({ open: true });
+    expect(outside).toBeUndefined();
   });
 
   it("tells the open Library's listeners of an edit made in its context, and not of one in a visit", async () => {

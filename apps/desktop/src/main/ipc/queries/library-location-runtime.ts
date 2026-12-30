@@ -87,22 +87,10 @@ export async function resumeLibraryWork(): Promise<void> {
   await libraryWork.resume();
 }
 
-let locationChange: Promise<void> = Promise.resolve();
-
-export async function serializeLocationChange<T>(
-  operation: () => Promise<T>,
-): Promise<T> {
-  const next = locationChange.then(operation);
-  locationChange = next.then(
-    () => {},
-    () => {},
-  );
-  return next;
-}
-
-export function waitForLibraryLocationChanges(): Promise<void> {
-  return locationChange;
-}
+export {
+  serializeLocationChange,
+  waitForLibraryLocationChanges,
+} from "./location-change-queue";
 
 export async function librarySwitchTarget(
   root: string,

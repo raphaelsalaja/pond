@@ -26,3 +26,12 @@ export function visitedLibrary(): LibraryContext | undefined {
   const library = guestLibrary.getStore();
   return library?.open ? undefined : library;
 }
+
+/**
+ * Runs `run` with no Library of its own. Work that outlives the Library it was started
+ * from starts here: a timer or a queue made inside a Library keeps that Library for good,
+ * and would go on asking for it after it closed.
+ */
+export function outsideLibrary<T>(run: () => T): T {
+  return guestLibrary.exit(run);
+}
