@@ -26,7 +26,23 @@ import { migrateGlobal } from "./migrations";
 import { initializePondSchema } from "./pond-schema";
 import { reclaimFreePages } from "./vacuum";
 
-let cachedPond: Db | null = null;
+type Held = Extract<LibraryHold, { held: true }>;
+
+/**
+ * A Library this process has open: where its files are, its index and, where this process
+ * keeps it, its hold. The entry stays the same object for as long as the Library is open,
+ * and only its hold changes, when the Library is taken back.
+ */
+interface OpenLibraryEntry {
+  readonly paths: PondPaths;
+  readonly db: Db;
+  hold: Held | null;
+}
+
+/** Every Library open in this process, by id. */
+const openLibraries = new Map<string, OpenLibraryEntry>();
+/** The Library that code with no Library of its own works on: the one the window shows. */
+let primary: OpenLibraryEntry | null = null;
 let cachedGlobal: Db | null = null;
 let pondDbInflight: Promise<Db> | null = null;
 
@@ -43,7 +59,7 @@ export async function getGlobalDb(): Promise<Db> {
 export async function getDb(): Promise<Db> {
   const guest = guestLibrary.getStore();
   if (guest) return guest.db;
-  if (cachedPond) return cachedPond;
+  if (primary) return primary.db;
   if (pondDbInflight) return pondDbInflight;
 
   pondDbInflight = labelWork("library:open", openPondDb).finally(() => {
@@ -63,9 +79,6 @@ let takenWriteWaitMs = TAKEN_WRITE_WAIT_MS;
 /** How often a host that keeps a Library checks that the Library is still its own. */
 const RETAKE_MS = 2000;
 
-type Held = Extract<LibraryHold, { held: true }>;
-/** The Library this process keeps, and its hold on it. */
-let kept: { paths: PondPaths; hold: Held } | null = null;
 let retakeTimer: NodeJS.Timeout | undefined;
 let retaking = false;
 
@@ -95,8 +108,10 @@ let exitListener = false;
 export function releaseHeldLibrary(): void {
   if (retakeTimer) clearInterval(retakeTimer);
   retakeTimer = undefined;
-  kept?.hold.release();
-  kept = null;
+  for (const entry of openLibraries.values()) {
+    entry.hold?.release();
+    entry.hold = null;
+  }
 }
 
 async function retakeQuietly(): Promise<void> {
@@ -116,9 +131,8 @@ export function setWriteScope(scope: WriteScope): void {
   writeScope = scope;
 }
 
-/** Keeps `hold` until the Library closes, and watches for the day another host takes it. */
-function keepLibrary(paths: PondPaths, hold: Held): void {
-  kept = { paths, hold };
+/** Watches for the day another host takes a Library this process keeps. */
+function watchKeptLibraries(): void {
   releaseOnExit();
   retakeTimer ??= setInterval(() => void retakeQuietly(), RETAKE_MS);
   retakeTimer.unref();
@@ -134,21 +148,22 @@ function keepLibrary(paths: PondPaths, hold: Held): void {
 export async function retakeLostLibrary(): Promise<
   "held" | "elsewhere" | "retaken"
 > {
-  const mine = kept;
-  const db = cachedPond;
-  if (retaking || !mine || !db || !mine.hold.lost()) return "held";
+  const mine = primary;
+  const lost = mine?.hold;
+  if (retaking || !mine || !lost?.lost()) return "held";
+  const { db } = mine;
   retaking = true;
   try {
     const hold = await holdLibrary(holderFile(mine.paths), host);
     if (!hold.held) return "elsewhere";
-    if (kept !== mine || cachedPond !== db) {
+    if (primary !== mine || mine.hold !== lost) {
       /** The Library closed here while this waited. */
       hold.release();
       return "held";
     }
     /** The lost hold names nothing now; this closes what it kept open. */
-    mine.hold.release();
-    kept = { paths: mine.paths, hold };
+    lost.release();
+    mine.hold = hold;
     log.info("[pond db] took the Library back", mine.paths.libraryId);
     await writeScope(async () => {
       if (!db.$raw.open) return;
@@ -312,11 +327,15 @@ async function openPondDb(): Promise<Db> {
     if (hold.held) hold.release();
     throw error;
   }
-  if (hold.held) {
-    if (keeps) keepLibrary(paths, hold);
-    else hold.release();
-  }
-  cachedPond = opened.db;
+  const entry: OpenLibraryEntry = {
+    paths,
+    db: opened.db,
+    hold: hold.held && keeps ? hold : null,
+  };
+  if (entry.hold) watchKeptLibraries();
+  else if (hold.held) hold.release();
+  openLibraries.set(paths.libraryId, entry);
+  primary = entry;
   markStartup("index-open");
 
   ensureLibraryMetadata();
@@ -324,7 +343,21 @@ async function openPondDb(): Promise<Db> {
 
   scheduleDataMigrations(opened.db.$raw, opened.vectorEnabled);
 
-  return cachedPond;
+  return entry.db;
+}
+
+/**
+ * The Library the running code works on, with its paths and its index read together: the
+ * visited one inside a visit, else the one the window shows, opened first if need be.
+ */
+export async function openLibrary(): Promise<{ paths: PondPaths; db: Db }> {
+  const guest = guestLibrary.getStore();
+  if (guest) return { paths: guest.paths, db: guest.db };
+  const db = await getDb();
+  for (const entry of openLibraries.values()) {
+    if (entry.db === db) return entry;
+  }
+  throw new Error("The Library closed while it was opening.");
 }
 
 function scheduleDataMigrations(
@@ -333,7 +366,7 @@ function scheduleDataMigrations(
 ): void {
   /** Clears what an older Pond left past the ring, in short steps; the insert trigger keeps up from here. */
   const trimChangeLog = (): void => {
-    if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
+    if (!sqlite.open || primary?.db.$raw !== sqlite) return;
     try {
       const more = labelWork("change-log-trim", () => trimSyncActions(sqlite));
       if (more) setImmediate(trimChangeLog);
@@ -344,7 +377,7 @@ function scheduleDataMigrations(
   setImmediate(trimChangeLog);
 
   setImmediate(() => {
-    if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
+    if (!sqlite.open || primary?.db.$raw !== sqlite) return;
     try {
       const updated = labelWork("font-backfill", () =>
         backfillFontActivationIndex(sqlite),
@@ -358,7 +391,7 @@ function scheduleDataMigrations(
   });
 
   const runVecBatch = (): void => {
-    if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
+    if (!sqlite.open || primary?.db.$raw !== sqlite) return;
     try {
       const result = labelWork("vector-backfill", () =>
         backfillVecBatch(sqlite),
@@ -374,7 +407,7 @@ function scheduleDataMigrations(
     }
   };
   const pruneThenBackfill = (): void => {
-    if (!sqlite.open || cachedPond?.$raw !== sqlite) return;
+    if (!sqlite.open || primary?.db.$raw !== sqlite) return;
     try {
       const removed = labelWork("vector-prune", () =>
         pruneStaleVecRows(sqlite),
@@ -390,21 +423,24 @@ function scheduleDataMigrations(
 
 /** Hands back each open connection's page cache; reads refill it from the mapped file. */
 export function shrinkDbMemory(): void {
-  for (const db of [cachedPond, cachedGlobal]) {
+  const open = [...openLibraries.values()].map((entry) => entry.db);
+  for (const db of [...open, cachedGlobal]) {
     if (db?.$raw.open) db.$raw.pragma("shrink_memory");
   }
 }
 
 export function closeDb(): void {
-  if (cachedPond) {
-    try {
-      cachedPond.$raw.close();
-    } catch (error) {
-      log.warn("[pond db] close failed", error);
-    }
-    cachedPond = null;
-  }
+  const closing = primary;
+  /** Released while the entry is still listed, so its hold goes with it. */
   releaseHeldLibrary();
+  if (!closing) return;
+  try {
+    closing.db.$raw.close();
+  } catch (error) {
+    log.warn("[pond db] close failed", error);
+  }
+  openLibraries.delete(closing.paths.libraryId);
+  primary = null;
 }
 
 function ensureLibraryMetadata(): void {

@@ -28,6 +28,7 @@ import { guestLibrary } from "./guest";
 import {
   closeDb,
   getDb,
+  openLibrary,
   openLibraryIndex,
   releaseHeldLibrary,
   retakeLostLibrary,
@@ -131,6 +132,58 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     } finally {
       db.$raw.close();
     }
+  });
+
+  it("answers the open Library's paths and index together, and a visited Library's inside a visit", async () => {
+    const open = await openLibrary();
+    expect(open.db).toBe(await getDb());
+    expect(open.paths.libraryRoot).toBe(join(root, "Open.pond"));
+    expect(await openLibrary()).toBe(open);
+
+    const paths = secondLibrary();
+    const { db } = await openLibraryIndex(paths, { recover: true });
+    try {
+      const visited = await guestLibrary.run(
+        { paths, db, library: { id: paths.libraryId, name: "Second" } },
+        () => openLibrary(),
+      );
+      expect(visited).toEqual({ paths, db });
+      expect(await openLibrary()).toBe(open);
+    } finally {
+      db.$raw.close();
+    }
+  });
+
+  it("answers for the Library open now once another has opened in its place", async () => {
+    const first = await openLibrary();
+
+    closeDb();
+    invalidatePaths();
+    resolvePaths(join(root, "Next.pond"), appData);
+    const next = await openLibrary();
+
+    expect(first.db.$raw.open).toBe(false);
+    expect(next.db.$raw.open).toBe(true);
+    expect(next.paths.libraryRoot).toBe(join(root, "Next.pond"));
+    expect(next.paths.libraryId).not.toBe(first.paths.libraryId);
+    expect(next.db).toBe(await getDb());
+  });
+
+  it("keeps the same entry for a Library across losing it and taking it back", async () => {
+    setLibraryHost("server");
+    const before = await openLibrary();
+    const file = holderFile(before.paths);
+
+    const app = await holdLibrary(file, "app", { force: true });
+    if (!app.held) throw new Error("The app could not take the Library.");
+    app.release();
+    expect(await retakeLostLibrary()).toBe("retaken");
+
+    expect(await openLibrary()).toBe(before);
+    expect(readHolder(file)).toMatchObject({
+      pid: process.pid,
+      host: "server",
+    });
   });
 
   it("holds the Library while the app has it open and lets go on close", async () => {

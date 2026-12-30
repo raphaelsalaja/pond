@@ -3,6 +3,7 @@ export {
   closeDb,
   getDb,
   getGlobalDb,
+  openLibrary,
   openLibraryIndex,
   setLibraryHost,
   setWriteScope,
