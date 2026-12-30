@@ -68,46 +68,82 @@ async function storeUnowned(folders: Array<WatchedFolder>): Promise<void> {
   invalidatePrefs();
 }
 
+/** What a Library that first logged an import from the folder `inbox` at this time holds. */
+function loggedAt(at: number, complete = true) {
+  return { firstLogged: new Map([["inbox", at]]), complete, files: [] };
+}
+
+/** Writes a Library's import log with one import from the folder `shared` at this time. */
+function logAt(library: string, at: number): void {
+  writeFileSync(
+    join(library, "auto-import-log.json"),
+    JSON.stringify({
+      entries: [
+        { at, name: "one.txt", mode: "copy", ok: true, folderId: "shared" },
+      ],
+    }),
+  );
+}
+
 describe("which Library takes a folder saved before folders had an owner", () => {
-  const nothing = { folderIds: new Set<string>(), files: [] };
   const inbox = folder("inbox", join(tmpdir(), "Inbox"));
+  const nothing = {
+    firstLogged: new Map<string, number>(),
+    complete: true,
+    files: [],
+  };
+  /** A Library that has imported the folder's files and logged none of them. */
+  const filesOnly = { ...nothing, files: [join(inbox.path, "shot.png")] };
+  const taken = new Set(["inbox"]);
+  const left = new Set<string>();
 
-  it("takes a folder the open Library has imported from", () => {
-    const logged = { folderIds: new Set(["inbox"]), files: [] };
-    const files = {
-      folderIds: new Set<string>(),
-      files: [join(inbox.path, "shot.png")],
-    };
-
-    expect(foldersToClaim([inbox], logged, [])).toEqual(new Set(["inbox"]));
-    expect(foldersToClaim([inbox], files, [])).toEqual(new Set(["inbox"]));
+  it("takes a folder only the open Library has imported from", () => {
+    expect(foldersToClaim([inbox], loggedAt(10), [nothing])).toEqual(taken);
+    expect(foldersToClaim([inbox], filesOnly, [nothing])).toEqual(taken);
   });
 
   it("leaves a folder only another Library has imported from to that Library", () => {
-    const other = { folderIds: new Set(["inbox"]), files: [] };
-
-    expect(foldersToClaim([inbox], nothing, [other])).toEqual(new Set());
+    expect(foldersToClaim([inbox], nothing, [loggedAt(10)])).toEqual(left);
+    expect(foldersToClaim([inbox], nothing, [filesOnly])).toEqual(left);
   });
 
-  it("takes a folder both Libraries have imported from, since it is the one open", () => {
-    const record = { folderIds: new Set(["inbox"]), files: [] };
+  it("leaves a folder both imported from to the other Library, which imported first", () => {
+    expect(foldersToClaim([inbox], loggedAt(20), [loggedAt(10)])).toEqual(left);
+    expect(
+      foldersToClaim([inbox], loggedAt(20), [nothing, loggedAt(10, false)]),
+    ).toEqual(left);
+  });
 
-    expect(foldersToClaim([inbox], record, [record])).toEqual(
-      new Set(["inbox"]),
+  it("takes a folder both imported from when the open Library imported first", () => {
+    expect(foldersToClaim([inbox], loggedAt(10), [loggedAt(20)])).toEqual(
+      taken,
+    );
+    expect(
+      foldersToClaim([inbox], loggedAt(10, false), [loggedAt(20)]),
+    ).toEqual(taken);
+  });
+
+  it("takes a folder both imported from when the order can't be told", () => {
+    /** The open Library's log rolled over: its first import may be older than the other's. */
+    expect(
+      foldersToClaim([inbox], loggedAt(20, false), [loggedAt(10)]),
+    ).toEqual(taken);
+    /** Neither side has a date to compare. */
+    expect(foldersToClaim([inbox], filesOnly, [loggedAt(10)])).toEqual(taken);
+    expect(foldersToClaim([inbox], loggedAt(20), [filesOnly])).toEqual(taken);
+    expect(foldersToClaim([inbox], loggedAt(10), [loggedAt(10)])).toEqual(
+      taken,
     );
   });
 
   it("takes a folder no Library has imported from", () => {
-    expect(foldersToClaim([inbox], nothing, [nothing])).toEqual(
-      new Set(["inbox"]),
-    );
+    expect(foldersToClaim([inbox], nothing, [nothing])).toEqual(taken);
   });
 
   it("never takes a folder that has an owner", () => {
     const owned = { ...inbox, libraryId: "another" };
-    const record = { folderIds: new Set(["inbox"]), files: [] };
 
-    expect(foldersToClaim([owned], record, [])).toEqual(new Set());
+    expect(foldersToClaim([owned], loggedAt(10), [])).toEqual(left);
   });
 });
 
@@ -243,6 +279,48 @@ describe.skipIf(!nativeAvailable())("a watched folder's Library", () => {
       { ...folder("watched-folder", directory), libraryId: libraryId() },
     ]);
     await scanned(() => expect(imported).toEqual([`one into ${next}`]));
+  });
+
+  it("gives a folder both Libraries imported from to the one that imported first, whichever opens first", async () => {
+    const directory = inbox("one.txt", "one");
+    await open(next);
+    const added = libraryId();
+    logAt(next, 1000);
+    logAt(first, 2000);
+    recordRecentLibrary(join(appData, "recent-libraries.json"), next);
+    await storeUnowned([folder("shared", directory)]);
+
+    await open(first);
+
+    expect((await getPrefs()).autoImport.folders).toEqual([]);
+
+    await open(next);
+
+    expect((await getPrefs()).autoImport.folders).toEqual([
+      { ...folder("shared", directory), libraryId: added },
+    ]);
+  });
+
+  it("keeps a folder in the open Library when the Library that imported first is gone", async () => {
+    const directory = inbox("one.txt", "one");
+    await open(next);
+    writeFileSync(
+      join(next, "auto-import-log.json"),
+      JSON.stringify({ entries: [{ at: 1000, folderId: "shared" }] }),
+    );
+    recordRecentLibrary(join(appData, "recent-libraries.json"), next);
+    await storeUnowned([folder("shared", directory)]);
+    await open(first);
+    expect((await getPrefs()).autoImport.folders).toEqual([]);
+    await autoImport.stop();
+    closeDb();
+    rmSync(next, { recursive: true, force: true });
+
+    await open(first);
+
+    expect((await getPrefs()).autoImport.folders).toEqual([
+      { ...folder("shared", directory), libraryId: libraryId() },
+    ]);
   });
 
   it("keeps a folder no Library has imported from working in the Library open at the time", async () => {

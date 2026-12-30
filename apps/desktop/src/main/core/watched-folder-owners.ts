@@ -4,20 +4,28 @@ import type { WatchedFolder } from "@pond/schema/db";
 import log from "electron-log/main.js";
 import { z } from "zod";
 import { resolvePaths } from "../paths";
+import { LOG_LIMIT } from "./auto-import-runtime";
 import { knownLibraries } from "./known-libraries";
 import { claimWatchedFolders, readAllWatchedFolders } from "./prefs";
 import { entryFolderId, pathOverlap } from "./watched-folders";
 
 /** What a Library's own files say it has imported from watched folders. */
 export interface ImportRecord {
-  /** The folders its import log names. */
-  folderIds: ReadonlySet<string>;
-  /** The files it has imported, by where they were on disk. */
+  /** When the import log first names each folder. */
+  firstLogged: ReadonlyMap<string, number>;
+  /** Whether the log still holds every import, so those times are each folder's first. */
+  complete: boolean;
+  /** The files it has imported, by where they were on disk. Their order isn't kept. */
   files: ReadonlyArray<string>;
 }
 
 const LogSchema = z.object({
-  entries: z.array(z.object({ folderId: z.string().optional() })),
+  entries: z.array(
+    z.object({
+      folderId: z.string().optional(),
+      at: z.number().optional().catch(undefined),
+    }),
+  ),
 });
 const CheckpointsSchema = z.record(z.string(), z.string());
 
@@ -44,25 +52,52 @@ async function readImportRecord(root: string): Promise<ImportRecord> {
     join(root, "auto-import-checkpoints.json"),
     CheckpointsSchema,
   );
+  const entries = logged?.entries ?? [];
+  const firstLogged = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.at === undefined) continue;
+    const id = entryFolderId(entry);
+    firstLogged.set(id, Math.min(entry.at, firstLogged.get(id) ?? entry.at));
+  }
   return {
-    folderIds: new Set(logged?.entries.map(entryFolderId)),
+    firstLogged,
+    complete: entries.length < LOG_LIMIT,
     files: Object.keys(checkpoints ?? {}),
   };
 }
 
-function importedFrom(record: ImportRecord, folder: WatchedFolder): boolean {
-  if (record.folderIds.has(folder.id)) return true;
-  if (folder.remote) return false;
+/** When a Library first imported from a folder, as far as its files can say. */
+interface FirstImport {
+  /** The earliest import still logged, or null when only the imported files are known. */
+  at: number | null;
+  /** False when the log has rolled over: the first import was then at or before `at`. */
+  exact: boolean;
+}
+
+function firstImport(
+  record: ImportRecord,
+  folder: WatchedFolder,
+): FirstImport | null {
+  const at = record.firstLogged.get(folder.id);
+  if (at !== undefined) return { at, exact: record.complete };
+  if (folder.remote) return null;
   return record.files.some(
     (file) => pathOverlap(file, folder.path) === "inside",
-  );
+  )
+    ? { at: null, exact: false }
+    : null;
 }
 
 /**
- * Which folders without an owner the open Library takes. It takes a folder it has
- * imported from. A folder only another Library has imported from waits for that Library,
- * so its files are never imported a second time here. A folder nothing has imported from
- * can't be told apart, and stays with the Library that is open.
+ * Which folders without an owner the open Library takes.
+ *
+ * A folder only one Library has imported from is that Library's. Every Library opened
+ * used to import from every folder, so often several have: the folder then goes to the
+ * one that imported from it first, which is where it was added. A folder another Library
+ * came to first waits for that Library, so its files are never imported here again.
+ *
+ * The open Library takes the folder when the order can't be told (a log that has rolled
+ * over, or no dates), and when no Library has imported from it at all.
  */
 export function foldersToClaim(
   folders: ReadonlyArray<WatchedFolder>,
@@ -72,12 +107,16 @@ export function foldersToClaim(
   const claimed = new Set<string>();
   for (const folder of folders) {
     if (folder.libraryId) continue;
-    if (
-      importedFrom(here, folder) ||
-      !elsewhere.some((record) => importedFrom(record, folder))
-    ) {
-      claimed.add(folder.id);
-    }
+    const mine = firstImport(here, folder);
+    const theirs = elsewhere.flatMap(
+      (record) => firstImport(record, folder) ?? [],
+    );
+    const anotherWasFirst = mine
+      ? mine.exact &&
+        mine.at !== null &&
+        theirs.some((first) => first.at !== null && first.at < Number(mine.at))
+      : theirs.length > 0;
+    if (!anotherWasFirst) claimed.add(folder.id);
   }
   return claimed;
 }
