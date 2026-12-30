@@ -26,7 +26,7 @@ import { readLibraryMedia } from "../core/storage/library-media-storage";
 import { PondError } from "../lib/pond-error";
 import { fileChunks, webByteStream } from "../lib/web-stream";
 import { saveFile } from "../paths";
-import { apiRuntime, inLibrary, requireLibrary } from "./api-runtime";
+import { apiRuntime, inLibrary, openLibraryOnly } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
 import {
   apiSavesByIds,
@@ -54,13 +54,13 @@ async function readParams(c: Context): Promise<JsonValue> {
   }
 }
 
-function idQuery(runtime: ApiRuntime, c: Context) {
+/** The Save a request names, and the Library it names it in. */
+function idQuery(c: Context) {
   const parsed = IdQuerySchema.safeParse(queryParams(c));
   if (!parsed.success) {
     throw new PondError("invalid_request", "Pass a Save id as ?id=.");
   }
-  requireLibrary(runtime, parsed.data.libraryId);
-  return parsed.data.id;
+  return parsed.data;
 }
 
 async function saveRow(runtime: ApiRuntime, id: string) {
@@ -176,92 +176,102 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
   });
 
   routes.get("/info", async (c) => {
-    const id = idQuery(runtime, c);
-    const [save] = await apiSavesByIds(runtime, [id], {
-      includeDeleted: true,
+    const { id, libraryId } = idQuery(c);
+    return inLibrary(runtime, libraryId, "read", async () => {
+      const [save] = await apiSavesByIds(runtime, [id], {
+        includeDeleted: true,
+      });
+      if (!save) {
+        throw new PondError("save_not_found", `No Save has the id ${id}.`);
+      }
+      return c.json({ status: "success", data: save });
     });
-    if (!save) {
-      throw new PondError("save_not_found", `No Save has the id ${id}.`);
-    }
-    return c.json({ status: "success", data: save });
   });
 
   routes.get("/text", async (c) => {
-    const id = idQuery(runtime, c);
-    const row = await saveRow(runtime, id);
-    const data: ApiSaveText = {
-      id,
-      title: row.title,
-      description: row.description ?? "",
-      note: row.notes ?? "",
-      caption: row.caption ?? "",
-      ocr: row.ocrText ?? "",
-      transcript: row.transcript ?? "",
-    };
-    return c.json({ status: "success", data });
+    const { id, libraryId } = idQuery(c);
+    return inLibrary(runtime, libraryId, "read", async () => {
+      const row = await saveRow(runtime, id);
+      const data: ApiSaveText = {
+        id,
+        title: row.title,
+        description: row.description ?? "",
+        note: row.notes ?? "",
+        caption: row.caption ?? "",
+        ocr: row.ocrText ?? "",
+        transcript: row.transcript ?? "",
+      };
+      return c.json({ status: "success", data });
+    });
   });
 
   routes.get("/thumb", async (c) => {
-    const id = idQuery(runtime, c);
-    const requested = c.req.query("size") ?? "original";
-    const size = API_THUMBNAIL_SIZES.find((entry) => entry === requested);
-    if (!size) {
-      return apiError(
-        c,
-        "invalid_request",
-        `Pass size as one of ${API_THUMBNAIL_SIZES.join(", ")}.`,
-      );
-    }
-    const { files } = await saveRow(runtime, id);
-    const { path, type } = await savePreviewFile(id, files, size);
-    const info = await stat(path);
-    const etag = `"${info.size.toString(36)}-${info.mtimeMs.toString(36)}-${size}"`;
-    const headers = {
-      "content-type": type,
-      "cache-control": "private, max-age=300",
-      etag,
-    };
-    if (c.req.header("if-none-match") === etag) {
-      return c.body(null, 304, headers);
-    }
-    const bytes = await readLibraryMedia(path);
-    return c.body(Uint8Array.from(bytes), 200, headers);
+    const { id, libraryId } = idQuery(c);
+    return inLibrary(runtime, libraryId, "read", async () => {
+      const requested = c.req.query("size") ?? "original";
+      const size = API_THUMBNAIL_SIZES.find((entry) => entry === requested);
+      if (!size) {
+        return apiError(
+          c,
+          "invalid_request",
+          `Pass size as one of ${API_THUMBNAIL_SIZES.join(", ")}.`,
+        );
+      }
+      const { files } = await saveRow(runtime, id);
+      const { path, type } = await savePreviewFile(id, files, size);
+      const info = await stat(path);
+      const etag = `"${info.size.toString(36)}-${info.mtimeMs.toString(36)}-${size}"`;
+      const headers = {
+        "content-type": type,
+        "cache-control": "private, max-age=300",
+        etag,
+      };
+      if (c.req.header("if-none-match") === etag) {
+        return c.body(null, 304, headers);
+      }
+      const bytes = await readLibraryMedia(path);
+      return c.body(Uint8Array.from(bytes), 200, headers);
+    });
   });
 
   routes.get("/file", async (c) => {
-    const id = idQuery(runtime, c);
-    const index = Number(c.req.query("index") ?? 0);
-    const { files } = await saveRow(runtime, id);
-    const file = Number.isInteger(index) ? files[index] : undefined;
-    if (!file) {
-      throw new PondError(
-        "invalid_request",
-        `This Save has ${files.length} files. Pass an index below that.`,
-      );
-    }
-    const path = saveFile(id, basename(file.path));
-    if (!existsSync(path)) {
-      throw new PondError(
-        "not_found",
-        "This file is missing from the Library.",
-      );
-    }
-    const info = await stat(path);
-    const type =
-      file.mimeType ||
-      mime.contentType(extname(path)) ||
-      "application/octet-stream";
-    return new Response(webByteStream(fileChunks(path)), {
-      headers: {
-        "content-type": type,
-        "content-length": String(info.size),
-        "content-disposition": `inline; filename="${encodeURIComponent(basename(path))}"`,
-      },
+    const { id, libraryId } = idQuery(c);
+    return inLibrary(runtime, libraryId, "read", async () => {
+      const index = Number(c.req.query("index") ?? 0);
+      const { files } = await saveRow(runtime, id);
+      const file = Number.isInteger(index) ? files[index] : undefined;
+      if (!file) {
+        throw new PondError(
+          "invalid_request",
+          `This Save has ${files.length} files. Pass an index below that.`,
+        );
+      }
+      const path = saveFile(id, basename(file.path));
+      if (!existsSync(path)) {
+        throw new PondError(
+          "not_found",
+          "This file is missing from the Library.",
+        );
+      }
+      const info = await stat(path);
+      const type =
+        file.mimeType ||
+        mime.contentType(extname(path)) ||
+        "application/octet-stream";
+      return new Response(webByteStream(fileChunks(path)), {
+        headers: {
+          "content-type": type,
+          "content-length": String(info.size),
+          "content-disposition": `inline; filename="${encodeURIComponent(basename(path))}"`,
+        },
+      });
     });
   });
 
   routes.get("/related", async (c) => {
-    const id = idQuery(runtime, c);
+    /** Related Saves come from the vectors of the open Library. */
+    const { id, libraryId } = idQuery(c);
+    openLibraryOnly(runtime, libraryId);
     await requireSaves(runtime, [id]);
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 12), 1), 50);
     const { relatedSaves } = await import("../core/semantic-recommendations");
@@ -413,7 +423,8 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
   routes.post("/title", async (c) => {
     const parsed = ApiTitleRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    requireLibrary(runtime, parsed.data.libraryId);
+    /** A rename runs in the open Library. */
+    openLibraryOnly(runtime, parsed.data.libraryId);
     await requireSaves(runtime, [parsed.data.id]);
     const data = await runtime.renameSave({
       id: parsed.data.id,

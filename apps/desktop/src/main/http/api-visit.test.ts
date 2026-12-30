@@ -1,6 +1,7 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SaveFile } from "@pond/schema/db";
 import type { JsonObject } from "@pond/schema/json";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
@@ -24,9 +25,10 @@ import { agentOperationsForQueries } from "../ipc/queries/agent-operations";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { settingsQueries } from "../ipc/queries/settings";
 import { readOrCreateLibraryId } from "../lib/library-id";
-import { invalidatePaths, resolvePaths } from "../paths";
+import { invalidatePaths, resolvePaths, saveDirIn } from "../paths";
 import { apiRuntime, visitLibrary } from "./api-runtime";
 import type { ApiRuntime } from "./api-runtime";
+import { libraryRoutes } from "./library";
 import { operationRoutes } from "./operations";
 import { savesRoutes } from "./saves";
 
@@ -40,7 +42,7 @@ function nativeAvailable(): boolean {
   }
 }
 
-function create(id: string): Transaction {
+function create(id: string, files: Array<SaveFile> = []): Transaction {
   return {
     kind: "create",
     model: "save",
@@ -51,9 +53,16 @@ function create(id: string): Transaction {
       sourceId: id,
       url: `pond:local/${id}`,
       status: "complete",
+      files,
     },
   };
 }
+
+/** A one-pixel PNG, the file the closed Library's Save holds. */
+const PHOTO = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 async function allow(edit: boolean, search = true) {
   await setPrefs({
@@ -107,6 +116,28 @@ async function post(
   return { ...Reply.parse(await response.json()), http: response.status };
 }
 
+async function get(path: string, routes = savesRoutes) {
+  const response = await routes(runtime).request(path);
+  return { ...Reply.parse(await response.json()), http: response.status };
+}
+
+/** A route that answers with a file's bytes. */
+async function bytes(path: string) {
+  const response = await savesRoutes(runtime).request(path);
+  return {
+    http: response.status,
+    type: response.headers.get("content-type"),
+    bytes: Buffer.from(await response.arrayBuffer()),
+  };
+}
+
+const EVERYTHING: JsonObject = {
+  query: { combinator: "and", rules: [] },
+  limit: 10,
+  sortKey: "savedAt",
+  sortDir: "desc",
+};
+
 const Preview = z.object({ token: z.string(), libraryId: z.string() });
 
 /** Previews an operation, then runs it with the token, as the CLI does. */
@@ -154,7 +185,24 @@ describe.skipIf(!nativeAvailable())(
 
       invalidatePaths();
       const first = resolvePaths(join(root, "Closed.pond"), appData);
-      await executeBatch([create("closed-save")]);
+      mkdirSync(saveDirIn(first.libraryRoot, "closed-save"), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(saveDirIn(first.libraryRoot, "closed-save"), "photo.png"),
+        PHOTO,
+      );
+      await executeBatch([
+        create("closed-save", [
+          {
+            kind: "image",
+            path: "photo.png",
+            sha256: "",
+            size: PHOTO.length,
+            mimeType: "image/png",
+          },
+        ]),
+      ]);
       closeDb();
       closed = libraryHandle(
         appData,
@@ -465,6 +513,108 @@ describe.skipIf(!nativeAvailable())(
       }
     });
 
+    it("reads a Save, its text, its file and its thumbnail there", async () => {
+      const named = `libraryId=${closed.id}`;
+      expect(await get(`/info?id=closed-save&${named}`)).toMatchObject({
+        data: { id: "closed-save", libraryId: closed.id },
+      });
+      expect(await get(`/text?id=closed-save&${named}`)).toMatchObject({
+        data: { id: "closed-save" },
+      });
+      /** The same id without the Library is looked up in the open one. */
+      expect(await get("/info?id=closed-save")).toMatchObject({
+        http: 404,
+        error: { code: "save_not_found" },
+      });
+      const file = await bytes(`/file?id=closed-save&${named}`);
+      expect(file).toMatchObject({ http: 200, type: "image/png" });
+      expect(file.bytes.equals(PHOTO)).toBe(true);
+      const thumb = await bytes(`/thumb?id=closed-save&${named}`);
+      expect(thumb).toMatchObject({ http: 200, type: "image/png" });
+      expect(thumb.bytes.equals(PHOTO)).toBe(true);
+      expect(await get(`/file?id=closed-save&index=1&${named}`)).toMatchObject({
+        http: 422,
+      });
+      expect(await get(`/status?ids=closed-save&${named}`)).toMatchObject({
+        data: [{ id: "closed-save" }],
+      });
+      /** The open Library has no such Save to report on. */
+      expect(await get("/status?ids=closed-save")).toMatchObject({ data: [] });
+    });
+
+    it("answers every Library route for the Library asked, or refuses", async () => {
+      const named = `libraryId=${closed.id}`;
+      expect(await get(`/info?${named}`, libraryRoutes)).toMatchObject({
+        data: {
+          libraryId: closed.id,
+          path: closed.paths.libraryRoot,
+          counts: { active: 1 },
+        },
+      });
+      expect(await get("/info", libraryRoutes)).toMatchObject({
+        data: { libraryId: currentLibraryId() },
+      });
+      expect(await get(`/views?${named}`, libraryRoutes)).toMatchObject({
+        data: [],
+      });
+      expect(await get(`/tags?${named}`, libraryRoutes)).toMatchObject({
+        status: "success",
+      });
+      expect(await get(`/sources?${named}`, libraryRoutes)).toMatchObject({
+        data: [{ source: "local", count: 1 }],
+      });
+      expect(await get(`/folders?${named}`, libraryRoutes)).toMatchObject({
+        data: [],
+      });
+      /** A query names the Library in its address or in its body, and both mean the same. */
+      for (const [path, body] of [
+        [`/query?${named}`, EVERYTHING],
+        ["/query", { ...EVERYTHING, libraryId: closed.id }],
+        [`/query?${named}`, { ...EVERYTHING, libraryId: closed.id }],
+      ] as const) {
+        expect(await post(path, body, runtime, libraryRoutes)).toMatchObject({
+          data: { ids: ["closed-save"], libraryId: closed.id },
+        });
+      }
+      expect(
+        await post(
+          `/query?${named}`,
+          { ...EVERYTHING, libraryId: currentLibraryId() },
+          runtime,
+          libraryRoutes,
+        ),
+      ).toMatchObject({ http: 422, error: { code: "invalid_request" } });
+
+      /** Search, related Saves and conversion work on the open Library alone. */
+      const openOnly = { http: 409, error: { code: "library_mismatch" } };
+      expect(
+        await post(
+          "/search",
+          { query: "pond", libraryId: closed.id },
+          runtime,
+          libraryRoutes,
+        ),
+      ).toMatchObject(openOnly);
+      expect(
+        await post(
+          `/search?${named}`,
+          { query: "pond" },
+          runtime,
+          libraryRoutes,
+        ),
+      ).toMatchObject(openOnly);
+      expect(await get(`/related?id=closed-save&${named}`)).toMatchObject(
+        openOnly,
+      );
+      expect(
+        await get(`/conversion/presets?${named}`, libraryRoutes),
+      ).toMatchObject(openOnly);
+
+      expect(
+        await get("/sources?libraryId=no-such-library", libraryRoutes),
+      ).toMatchObject({ http: 404, error: { code: "library_not_found" } });
+    });
+
     it("refuses a Library it doesn't know", async () => {
       expect(
         await post("/get", { libraryId: "no-such-library" }),
@@ -477,12 +627,48 @@ describe.skipIf(!nativeAvailable())(
       });
     });
 
-    it("serves only its own Library as a server", async () => {
+    it("serves only its own Library as a server, on every route", async () => {
+      const named = `libraryId=${closed.id}`;
+      const refusal = {
+        http: 409,
+        error: {
+          code: "library_mismatch",
+          message:
+            "This Pond serves one Library, and the request names another.",
+        },
+      };
       setLibraryHost("server");
       try {
-        expect(await post("/get", { libraryId: closed.id })).toMatchObject({
-          http: 409,
-          error: { code: "library_mismatch" },
+        expect(await post("/get", { libraryId: closed.id })).toMatchObject(
+          refusal,
+        );
+        expect(await post("/note", note)).toMatchObject(refusal);
+        for (const path of [
+          `/info?id=closed-save&${named}`,
+          `/text?id=closed-save&${named}`,
+          `/file?id=closed-save&${named}`,
+          `/thumb?id=closed-save&${named}`,
+          `/status?ids=closed-save&${named}`,
+        ]) {
+          expect(await get(path)).toMatchObject(refusal);
+        }
+        for (const path of [
+          "/info",
+          "/views",
+          "/tags",
+          "/folders",
+          "/sources",
+        ]) {
+          expect(await get(`${path}?${named}`, libraryRoutes)).toMatchObject(
+            refusal,
+          );
+        }
+        expect(
+          await post(`/query?${named}`, EVERYTHING, runtime, libraryRoutes),
+        ).toMatchObject(refusal);
+        /** Its own Library is still served. */
+        expect(await get("/info", libraryRoutes)).toMatchObject({
+          data: { libraryId: currentLibraryId() },
         });
       } finally {
         setLibraryHost("app");

@@ -250,6 +250,22 @@ export function inLibrary<T>(
   return runtime.visit(requested, use, run);
 }
 
+/**
+ * For a route that works on the open Library alone: refuses a request that names another,
+ * so it is never answered for a Library other than the one asked for.
+ */
+export function openLibraryOnly(
+  runtime: Pick<ApiRuntime, "libraryId">,
+  requested: string | undefined,
+): void {
+  if (requested && requested !== runtime.libraryId()) {
+    throw new PondError(
+      "library_mismatch",
+      "This route answers for the open Library only. Select that Library in Pond, or leave libraryId out.",
+    );
+  }
+}
+
 /** Rejects requests pinned to a Library that is no longer active. */
 export function requireLibrary(
   runtime: ApiRuntime,
