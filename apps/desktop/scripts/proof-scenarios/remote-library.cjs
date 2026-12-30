@@ -472,10 +472,7 @@ exports.run = async (ctx) => {
   );
   await ctx.waitFor(
     () =>
-      ctx.eval(
-        `document.querySelector('[aria-label="Selected Saves"]').textContent.includes("Changed 3 Saves.")`,
-        on,
-      ),
+      ctx.eval(`document.body.textContent.includes("Changed 3 Saves.")`, on),
     10_000,
   );
   await ctx.wait(600);

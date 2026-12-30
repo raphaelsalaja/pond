@@ -118,6 +118,16 @@ export const RemoteBulkEditInputSchema = z.discriminatedUnion("kind", [
 export type RemoteBulkEditInput = z.input<typeof RemoteBulkEditInputSchema>;
 export type RemoteBulkEdit = z.infer<typeof RemoteBulkEditInputSchema>;
 
+/** What an edit to several Saves did. */
+export interface RemoteBulkResult {
+  /** How many Saves the server changed. */
+  changed: number;
+  /** The Saves the edit was sent for. For Trash and restore, only the ones it moved. */
+  ids: Array<string>;
+  /** How many of the Saves asked for no longer exist on the server. Counted for Trash and restore only. */
+  missing: number;
+}
+
 /** Shown when an edit to several Saves is outside what `RemoteBulkEditInputSchema` accepts. */
 export const REMOTE_BULK_LIMITS_ERROR =
   "Pond can't send that change. Select up to 500 Saves.";
@@ -203,6 +213,9 @@ export type RemoteOrganize = z.infer<typeof RemoteOrganizeInputSchema>;
 
 /** The most Saves a folder, tag or Smart Folder shows: one page of the server's query. */
 export const REMOTE_BROWSE_LIMIT = 500;
+/** Shown for a Smart Folder the server holds but can't run, such as one made with a filter it doesn't know. */
+export const REMOTE_VIEW_UNOPENABLE_ERROR =
+  "Pond can't open this Smart Folder from here. Open it in Pond on the server.";
 export const REMOTE_SCOPE_ERROR = "Pond can't open that. Choose it again.";
 /** Shown when a tag name has nothing the server keeps: it strips everything but letters, numbers, spaces and / : . - */
 export const REMOTE_TAG_NAME_ERROR =
@@ -271,7 +284,7 @@ export interface RemoteLibraryApi {
    */
   edit(input: RemoteEditInput): Promise<OkResult<{ save: RemoteSave | null }>>;
   /** Makes one edit to several Saves. `changed` is how many the server changed. */
-  editMany(input: RemoteBulkEditInput): Promise<OkResult<{ changed: number }>>;
+  editMany(input: RemoteBulkEditInput): Promise<OkResult<RemoteBulkResult>>;
   folders(): Promise<OkResult<{ folders: Array<RemoteFolder> }>>;
   /** Creates a folder at the top level of the server's Library. */
   createFolder(name: string): Promise<OkResult<{ folder: RemoteFolder }>>;

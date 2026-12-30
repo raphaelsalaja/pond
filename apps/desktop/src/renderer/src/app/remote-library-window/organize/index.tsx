@@ -6,6 +6,7 @@ import type {
   RemoteSave,
 } from "@shared/remote-library-contracts";
 import { REMOTE_FOLDER_NAME_MAX } from "@shared/remote-library-contracts";
+import log from "electron-log/renderer";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import styles from "./styles.module.css";
@@ -155,12 +156,40 @@ export function Organize({
     }
   };
 
+  /** The note as typed and as last sent, for the moment the panel goes away with text unsent. */
+  const typedNote = useRef(note);
+  useEffect(() => {
+    typedNote.current = note;
+  }, [note]);
+  const sentNote = useRef(save.note || null);
+
   const saveNote = () => {
     const next = note.trim() ? note : null;
-    if (next !== (latest.current.note || null)) {
+    if (next !== (latest.current.note || null) && next !== sentNote.current) {
+      sentNote.current = next;
       edit({ kind: "note", id, note: next });
     }
   };
+
+  /**
+   * The note is sent when the field loses focus. A Save that leaves the list takes the panel
+   * with it and no focus is lost, so what was typed is sent as the panel goes.
+   */
+  useEffect(
+    () => () => {
+      if (trashed.current) return;
+      const next = typedNote.current.trim() ? typedNote.current : null;
+      if (next === (latest.current.note || null) || next === sentNote.current) {
+        return;
+      }
+      void api
+        .edit({ kind: "note", id, note: next })
+        .catch((cause: unknown) =>
+          log.warn("[pond remote-library] unsent note wasn't saved", cause),
+        );
+    },
+    [api, id],
+  );
 
   return (
     <div className={styles.root}>

@@ -6,6 +6,7 @@ import type {
   RemoteConnectInput,
   RemoteEdit,
   RemoteBulkEdit,
+  RemoteBulkResult,
   RemoteOrganize,
   RemoteScope,
   RemoteView,
@@ -213,11 +214,11 @@ export function createRemoteSession({
 
   function editMany(
     input: RemoteBulkEdit,
-  ): Promise<OkResult<{ changed: number }>> {
+  ): Promise<OkResult<RemoteBulkResult>> {
     const libraryId = server?.libraryId;
     return run(async (remote) => {
       if (!libraryId) throw new RemoteLibraryError(NOT_CONNECTED, "response");
-      return { changed: await remote.editMany(libraryId, input) };
+      return remote.editMany(libraryId, input);
     });
   }
 

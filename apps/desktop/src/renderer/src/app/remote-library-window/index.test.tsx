@@ -1,5 +1,6 @@
 import type { ApiSave } from "@pond/schema/api";
 import { normalizeLabelName } from "@pond/schema/label-name";
+import { REMOTE_BULK_MAX } from "@shared/remote-library-contracts";
 import type {
   RemoteFolder,
   RemoteTag,
@@ -73,6 +74,10 @@ function fakeApi() {
   const heldList = { until: Promise.resolve() };
   /** Holds the next read of the folders only; later reads answer at once. */
   const heldFolders = { until: Promise.resolve() };
+  /** Makes the next edit to several Saves go unanswered. */
+  const many = { unreachable: false };
+  /** Holds the next read of a folder, tag or Smart Folder, or makes it fail. */
+  const browsing = { until: Promise.resolve(), fails: false };
   /** Holds the next tag edit's answer after the server applied it. */
   const heldTags = { until: Promise.resolve() };
   const reads = { list: 0, folders: 0, tags: 0 };
@@ -130,16 +135,26 @@ function fakeApi() {
         scope.kind === "view"
           ? viewList.find((view) => view.id === scope.id)?.from
           : scope;
-      if (!from) return { ok: false, error: "That Smart Folder is gone." };
-      return {
-        ok: true,
-        saves: stored.filter((save) =>
-          from.kind === "folder"
-            ? save.folderIds.includes(from.id)
-            : save.tags.includes(from.name),
-        ),
-        hasMore: false,
-      };
+      /** The server answers with what it held when asked, however late the answer arrives. */
+      const saves = from
+        ? stored.flatMap((save) =>
+            (
+              from.kind === "folder"
+                ? save.folderIds.includes(from.id)
+                : save.tags.includes(from.name)
+            )
+              ? [{ ...save }]
+              : [],
+          )
+        : null;
+      const refused = browsing.fails;
+      browsing.fails = false;
+      const wait = browsing.until;
+      browsing.until = Promise.resolve();
+      await wait;
+      if (refused) return { ok: false, error: "The server didn't answer." };
+      if (!saves) return { ok: false, error: "That Smart Folder is gone." };
+      return { ok: true, saves, hasMore: false };
     },
     views: async () => ({
       ok: true,
@@ -190,11 +205,18 @@ function fakeApi() {
     },
     async editMany(input) {
       calls.push(`many ${JSON.stringify(input)}`);
+      if (many.unreachable) {
+        many.unreachable = false;
+        return { ok: false, error: "The server didn't answer." };
+      }
       if (input.kind === "rating" && input.rating === 1) {
         return { ok: false, error: "The server refused that rating." };
       }
+      /** Trash and restore move only the Saves on the other side, as the client does. */
+      const moves = input.kind === "trash" || input.kind === "restore";
       const pool = input.kind === "restore" ? trash : stored;
       const changed = pool.filter((save) => input.ids.includes(save.id));
+      const known = new Set([...stored, ...trash].map((save) => save.id));
       for (const save of changed) {
         if (input.kind === "tags") {
           save.tags = [...new Set([...save.tags, ...(input.add ?? [])])];
@@ -215,7 +237,12 @@ function fakeApi() {
           stored.push(save);
         }
       }
-      return { ok: true, changed: changed.length };
+      return {
+        ok: true,
+        changed: changed.length,
+        ids: moves ? changed.map((save) => save.id) : [...input.ids],
+        missing: moves ? input.ids.filter((id) => !known.has(id)).length : 0,
+      };
     },
     async edit(input) {
       calls.push(JSON.stringify(input));
@@ -437,6 +464,14 @@ function fakeApi() {
     heldFolders.until = gate.promise;
     return gate.resolve;
   };
+  const holdBrowse = () => {
+    const gate = Promise.withResolvers<void>();
+    browsing.until = gate.promise;
+    return gate.resolve;
+  };
+  const failBrowse = () => {
+    browsing.fails = true;
+  };
   const holdTags = () => {
     const gate = Promise.withResolvers<void>();
     heldTags.until = gate.promise;
@@ -448,6 +483,10 @@ function fakeApi() {
     hold,
     holdList,
     holdFolders,
+    holdBrowse,
+    failBrowse,
+    many,
+    trash,
     holdTags,
     reads,
     stored,
@@ -563,6 +602,95 @@ function offered(except: ReadonlyArray<string>) {
 /** Everything the Tags sidebar shows, with the note under its list. */
 function tagsSection() {
   return container.querySelector('nav[aria-label="Tags"]')?.textContent ?? "";
+}
+
+/** A Save's card in the list, by its title. */
+function card(title: string) {
+  const found = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      'ul[aria-label="Saves"] button',
+    ),
+  ].find((element) => element.textContent?.includes(title));
+  if (!found) throw new Error(`No card ${title}`);
+  return found;
+}
+
+/** Clicks a Save's card, with Shift, Command or Control held or none. */
+async function click(title: string, modifier: MouseEventInit = {}) {
+  await act(async () => {
+    card(title).dispatchEvent(
+      new MouseEvent("click", { bubbles: true, ...modifier }),
+    );
+  });
+  await settle();
+}
+
+/** The panel shown while two or more Saves are selected. */
+function panel() {
+  return container.querySelector<HTMLElement>('[aria-label="Selected Saves"]');
+}
+
+/** A button in the selection panel, by its name. */
+function inPanel(name: string) {
+  const found = [
+    ...(panel()?.querySelectorAll<HTMLButtonElement>("button") ?? []),
+  ].find((element) => element.textContent?.trim() === name);
+  if (!found) throw new Error(`No ${name} in the selection`);
+  return found;
+}
+
+/** A star of the selection panel's rating, by its label. */
+function star(label: string) {
+  const found = panel()?.querySelector<HTMLElement>(
+    `[role="radio"][aria-label="${label}"]`,
+  );
+  if (!found) throw new Error(`No ${label} in the selection`);
+  return found;
+}
+
+/** A server holding three Saves, in the order the list shows them. */
+function threeSaves() {
+  const fake = fakeApi();
+  fake.stored.push(
+    remoteSave("save-2", "Granite steps", "https://example.com/steps"),
+    remoteSave("save-3", "Salt marsh", "https://example.com/marsh"),
+  );
+  return fake;
+}
+
+/** The cards in the list of Saves, each as its text. */
+function titles() {
+  return [...container.querySelectorAll('ul[aria-label="Saves"] li')].map(
+    (card) => card.textContent,
+  );
+}
+
+/** A sidebar row that narrows the list, by its section and name. */
+function sidebarRow(section: string, name: string) {
+  const row = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      `nav[aria-label="${section}"] button[aria-pressed]`,
+    ),
+  ].find((element) => element.textContent === name);
+  if (!row) throw new Error(`No ${name} in ${section}`);
+  return row;
+}
+
+/** Narrows the list to a sidebar row's Saves. */
+async function open(section: string, name: string) {
+  const row = sidebarRow(section, name);
+  await act(async () => row.click());
+  await settle();
+  return row;
+}
+
+/** The window comes forward, which rereads what it shows. */
+async function comeForward() {
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await settle();
+  await settle();
 }
 
 /** Types into the open prompt and confirms it. */
@@ -780,7 +908,7 @@ describe("Remote Library window", () => {
 
     await act(async () => button("Undo").click());
     await settle();
-    expect(calls).toContain('{"kind":"restore","id":"save-1"}');
+    expect(calls).toContain('many {"kind":"restore","ids":["save-1"]}');
     expect(
       container.querySelector('ul[aria-label="Saves"]')?.textContent,
     ).toContain("Harbour lights");
@@ -1391,21 +1519,6 @@ describe("Remote Library window", () => {
     const { api, calls } = fakeApi();
     window.pondRemoteLibrary = api;
     await connect();
-    const titles = () =>
-      [...container.querySelectorAll('ul[aria-label="Saves"] li')].map(
-        (card) => card.textContent,
-      );
-    const open = async (section: string, name: string) => {
-      const row = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          `nav[aria-label="${section}"] button[aria-pressed]`,
-        ),
-      ].find((element) => element.textContent === name);
-      if (!row) throw new Error(`No ${name} in ${section}`);
-      await act(async () => row.click());
-      await settle();
-      return row;
-    };
     expect(titles().join()).toContain("Harbour lights");
 
     /** The Save is in no folder, so the folder shows none and says so. */
@@ -1458,39 +1571,9 @@ describe("Remote Library window", () => {
   });
 
   it("edits several selected Saves at once and brings them back from Trash together", async () => {
-    const { api, calls, stored } = fakeApi();
-    stored.push(
-      remoteSave("save-2", "Granite steps", "https://example.com/steps"),
-      remoteSave("save-3", "Salt marsh", "https://example.com/marsh"),
-    );
+    const { api, calls, stored } = threeSaves();
     window.pondRemoteLibrary = api;
     await connect();
-    const card = (title: string) => {
-      const found = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          'ul[aria-label="Saves"] button',
-        ),
-      ].find((element) => element.textContent?.includes(title));
-      if (!found) throw new Error(`No card ${title}`);
-      return found;
-    };
-    const click = async (title: string, modifier: MouseEventInit) => {
-      await act(async () => {
-        card(title).dispatchEvent(
-          new MouseEvent("click", { bubbles: true, ...modifier }),
-        );
-      });
-      await settle();
-    };
-    const panel = () =>
-      container.querySelector<HTMLElement>('[aria-label="Selected Saves"]');
-    const inPanel = (name: string) => {
-      const found = [
-        ...(panel()?.querySelectorAll<HTMLButtonElement>("button") ?? []),
-      ].find((element) => element.textContent?.trim() === name);
-      if (!found) throw new Error(`No ${name} in the selection`);
-      return found;
-    };
 
     /** One Save shows its details; Shift extends to a range and Command takes one back out. */
     await click("Harbour lights", {});
@@ -1516,7 +1599,7 @@ describe("Remote Library window", () => {
       "",
       "tidal,shore",
     ]);
-    expect(panel()?.textContent).toContain("Changed 2 Saves.");
+    expect(container.textContent).toContain("Changed 2 Saves.");
     expect(input.value).toBe("");
 
     await act(async () => inPanel("Favorite").click());
@@ -1537,7 +1620,7 @@ describe("Remote Library window", () => {
     if (!star) throw new Error("No rating in the selection");
     await act(async () => star.click());
     await settle();
-    expect(panel()?.textContent).toContain("The server refused that rating.");
+    expect(container.textContent).toContain("The server refused that rating.");
     expect(panel()?.textContent).toContain("2 Saves Selected");
 
     await act(async () => inPanel("Move to Trash").click());
@@ -1559,6 +1642,328 @@ describe("Remote Library window", () => {
       "save-2",
       "save-3",
     ]);
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+  });
+
+  it("keeps the folder clicked last when an earlier answer arrives late", async () => {
+    const { api, holdBrowse, stored } = fakeApi();
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.tags = ["coastal"];
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    /** The tag's Saves are asked for and the answer is slow; then an empty folder is clicked. */
+    const release = holdBrowse();
+    await act(async () => sidebarRow("Tags", "coastal").click());
+    await open("Folders", "Coast");
+    expect(titles()).toEqual([]);
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    await act(async () => release());
+    await settle();
+    expect(titles()).toEqual([]);
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(sidebarRow("Tags", "coastal").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+
+  it("rereads a filtered list when the window comes forward", async () => {
+    const { api, stored } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await open("Folders", "Coast");
+    expect(titles()).toEqual([]);
+
+    /** Another client files the Save in the folder. */
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.folderIds = ["folder-1"];
+    await comeForward();
+    expect(titles().join()).toContain("Harbour lights");
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("sends the note being typed when its Save leaves the filter", async () => {
+    const { api, calls, stored } = fakeApi();
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.tags = ["coastal"];
+    window.pondRemoteLibrary = api;
+    await connect();
+    await open("Tags", "coastal");
+    await act(async () => button("Harbour lights").click());
+    await settle();
+    const note = details()?.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Note"]',
+    );
+    if (!note) throw new Error("No Note field");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set?.call(note, "Half a thought");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    /** Another client takes the tag off; the Save leaves the list and its panel goes, with no blur. */
+    save.tags = [];
+    await comeForward();
+    expect(details()).toBeNull();
+    expect(calls).toContain(
+      '{"kind":"note","id":"save-1","note":"Half a thought"}',
+    );
+    expect(save.note).toBe("Half a thought");
+  });
+
+  it("goes back to every Save when the folder shown, one above it, or the tag shown is removed", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await choose("Actions for Coast", "New Subfolder");
+    await answer("Tide Pools", "Create");
+    await open("Folders", "Tide Pools");
+    expect(titles()).toEqual([]);
+
+    /** Removing the parent removes the subfolder shown. */
+    await choose("Actions for Coast", "Remove Folder");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(titles().join()).toContain("Harbour lights");
+    expect(button("All Saves").getAttribute("aria-pressed")).toBe("true");
+
+    await open("Tags", "seaside");
+    expect(titles()).toEqual([]);
+    await choose("Actions for tag seaside", "Remove Tag");
+    await act(async () => dialogButton("Remove").click());
+    await settle();
+    expect(titles().join()).toContain("Harbour lights");
+    expect(button("All Saves").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("goes back to every Save and says why when what is shown was removed elsewhere", async () => {
+    const { api } = fakeApi();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await open("Folders", "Coast");
+    expect(titles()).toEqual([]);
+
+    /** Another client removes the folder. */
+    await api.organize({ kind: "folder.delete", id: "folder-1" });
+    await comeForward();
+    expect(container.textContent).toContain(
+      "That folder is no longer on the server. Showing all Saves.",
+    );
+    expect(titles().join()).toContain("Harbour lights");
+    expect(button("All Saves").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("tries the folder that failed again, not the list before it", async () => {
+    const { api, calls, failBrowse, stored } = fakeApi();
+    const [save] = stored;
+    if (!save) throw new Error("No Save on the server");
+    save.folderIds = ["folder-1"];
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    failBrowse();
+    await open("Folders", "Coast");
+    expect(container.textContent).toContain("The server didn't answer.");
+    const before = calls.filter((call) => call.startsWith("browse")).length;
+
+    await act(async () => button("Try Again").click());
+    await settle();
+    expect(calls.filter((call) => call.startsWith("browse"))).toHaveLength(
+      before + 1,
+    );
+    expect(container.textContent).not.toContain("The server didn't answer.");
+    expect(sidebarRow("Folders", "Coast").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(titles().join()).toContain("Harbour lights");
+  });
+
+  it("extends a Shift-click from the Save last clicked without Shift, and takes Control like Command", async () => {
+    const { api, stored } = threeSaves();
+    stored.push(remoteSave("save-4", "Tide table", "https://example.com/tide"));
+    window.pondRemoteLibrary = api;
+    await connect();
+
+    /** Up from the third Save, then down from it again: the range turns round the Save clicked first. */
+    await click("Salt marsh");
+    await click("Harbour lights", { shiftKey: true });
+    expect(panel()?.textContent).toContain("3 Saves Selected");
+    await click("Tide table", { shiftKey: true });
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+    expect(card("Harbour lights").getAttribute("aria-pressed")).toBe("false");
+    expect(card("Salt marsh").getAttribute("aria-pressed")).toBe("true");
+    expect(card("Tide table").getAttribute("aria-pressed")).toBe("true");
+
+    /** Control adds one Save and takes it out again, and Escape clears the lot. */
+    await click("Harbour lights", { ctrlKey: true });
+    expect(panel()?.textContent).toContain("3 Saves Selected");
+    await click("Harbour lights", { ctrlKey: true });
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(panel()).toBeNull();
+    expect(card("Salt marsh").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("keeps the Saves still listed selected when one of them leaves, and extends from them", async () => {
+    const { api, stored, trash } = threeSaves();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await click("Harbour lights");
+    await click("Granite steps", { metaKey: true });
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+
+    /** Another client trashes the Save clicked last. One is left, so its details show. */
+    const [gone] = stored.splice(1, 1);
+    if (gone) trash.push(gone);
+    await comeForward();
+    expect(panel()).toBeNull();
+    expect(details()?.textContent).toContain("Harbour lights");
+
+    /** Shift-click still has a Save to extend from. */
+    await click("Salt marsh", { shiftKey: true });
+    expect(panel()?.textContent).toContain("2 Saves Selected");
+  });
+
+  it("stops at the most Saves one edit changes and says so", async () => {
+    const { api, stored } = fakeApi();
+    for (let index = 2; index <= REMOTE_BULK_MAX + 2; index += 1) {
+      stored.push(
+        remoteSave(
+          `save-${index}`,
+          `Card ${index}`,
+          `https://example.com/${index}`,
+        ),
+      );
+    }
+    window.pondRemoteLibrary = api;
+    await connect();
+    const last = `Card ${REMOTE_BULK_MAX + 2}`;
+    await click("Harbour lights");
+    await click(last, { shiftKey: true });
+    expect(panel()?.textContent).toContain(`${REMOTE_BULK_MAX} Saves Selected`);
+    expect(container.textContent).toContain(
+      `You can select up to ${REMOTE_BULK_MAX} Saves at once.`,
+    );
+    /** The Saves nearest the one clicked first are kept; none picked earlier is dropped. */
+    expect(card("Harbour lights").getAttribute("aria-pressed")).toBe("true");
+    expect(card(last).getAttribute("aria-pressed")).toBe("false");
+
+    await click(last, { metaKey: true });
+    expect(panel()?.textContent).toContain(`${REMOTE_BULK_MAX} Saves Selected`);
+    expect(card(last).getAttribute("aria-pressed")).toBe("false");
+    expect(container.textContent).toContain(
+      `You can select up to ${REMOTE_BULK_MAX} Saves at once.`,
+    );
+  });
+
+  it("brings back only the Saves it moved to Trash, and keeps Undo until they are back", async () => {
+    const { api, calls, many, stored, trash } = threeSaves();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await click("Harbour lights");
+    await click("Salt marsh", { shiftKey: true });
+    expect(panel()?.textContent).toContain("3 Saves Selected");
+
+    /** Another client moves one of them to Trash first; this window hasn't heard. */
+    const [theirs] = stored.splice(1, 1);
+    if (theirs) trash.push(theirs);
+    await act(async () => inPanel("Move to Trash").click());
+    await settle();
+    expect(container.textContent).toContain(
+      "Moved 2 Saves to Trash on the server.",
+    );
+    expect(document.activeElement).toBe(button("Undo"));
+
+    /** The server doesn't answer: Undo stays, and says why. */
+    many.unreachable = true;
+    await act(async () => button("Undo").click());
+    await settle();
+    expect(container.textContent).toContain("The server didn't answer.");
+    expect(trash.map((save) => save.id).sort()).toEqual([
+      "save-1",
+      "save-2",
+      "save-3",
+    ]);
+
+    /** One of the two was deleted for good meanwhile: the other comes back, and the window says so. */
+    trash.splice(
+      trash.findIndex((save) => save.id === "save-3"),
+      1,
+    );
+    await act(async () => button("Undo").click());
+    await settle();
+    expect(calls.at(-1)).toBe(
+      'many {"kind":"restore","ids":["save-1","save-3"]}',
+    );
+    expect(stored.map((save) => save.id)).toEqual(["save-1"]);
+    expect(trash.map((save) => save.id)).toEqual(["save-2"]);
+    expect(container.textContent).toContain(
+      "1 Save is back. 1 was deleted for good on the server.",
+    );
+    expect(
+      [...container.querySelectorAll("button")].some(
+        (element) => element.textContent === "Undo",
+      ),
+    ).toBe(false);
+  });
+
+  it("shows and clears the rating given to the selection, and drops its notice when the selection changes", async () => {
+    const { api, calls, stored } = threeSaves();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await click("Harbour lights");
+    await click("Granite steps", { metaKey: true });
+    expect(star("4 Stars").getAttribute("aria-checked")).toBe("false");
+    await act(async () => star("4 Stars").click());
+    await settle();
+    expect(stored.map((save) => save.rating)).toEqual([4, 4, null]);
+    expect(star("4 Stars").getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("Changed 2 Saves.");
+
+    await act(async () => inPanel("Clear Rating").click());
+    await settle();
+    expect(calls).toContain(
+      'many {"kind":"rating","ids":["save-1","save-2"],"rating":0}',
+    );
+    expect(stored.map((save) => save.rating)).toEqual([null, null, null]);
+    expect(star("4 Stars").getAttribute("aria-checked")).toBe("false");
+
+    await click("Salt marsh", { metaKey: true });
+    expect(container.textContent).not.toContain("Changed 2 Saves.");
+  });
+
+  it("reads the server again when an edit to several Saves is refused", async () => {
+    const { api, reads, stored } = threeSaves();
+    window.pondRemoteLibrary = api;
+    await connect();
+    await click("Harbour lights");
+    await click("Granite steps", { metaKey: true });
+
+    /** Another client renames a Save; the refusal makes the window catch up. */
+    const [first] = stored;
+    if (first) first.title = "Harbour at dusk";
+    const before = reads.list;
+    await act(async () => star("1 Star").click());
+    await settle();
+    expect(container.textContent).toContain("The server refused that rating.");
+    expect(reads.list).toBeGreaterThan(before);
+    expect(titles().join()).toContain("Harbour at dusk");
     expect(panel()?.textContent).toContain("2 Saves Selected");
   });
 });

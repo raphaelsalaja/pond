@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  REMOTE_BULK_MAX,
   REMOTE_FOLDER_NAME_MAX,
+  RemoteBulkEditInputSchema,
   RemoteOrganizeInputSchema,
 } from "./remote-library-contracts";
 
@@ -107,5 +109,42 @@ describe("a change the Remote Library window sends", () => {
     expect(accepts({ kind: "tag.rename", from: "coast", to: "shore" })).toBe(
       true,
     );
+  });
+});
+
+/** That many Save ids. */
+function ids(count: number) {
+  return Array.from({ length: count }, (_, index) => `save-${index}`);
+}
+
+describe("an edit to several Saves the Remote Library window sends", () => {
+  it("takes up to the most Saves one edit changes, and no more", () => {
+    for (const kind of ["trash", "restore"] as const) {
+      expect(
+        RemoteBulkEditInputSchema.safeParse({
+          kind,
+          ids: ids(REMOTE_BULK_MAX),
+        }).success,
+      ).toBe(true);
+      expect(
+        RemoteBulkEditInputSchema.safeParse({
+          kind,
+          ids: ids(REMOTE_BULK_MAX + 1),
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("refuses no Saves, an empty id and a rating out of range", () => {
+    const refused = [
+      { kind: "trash", ids: [] },
+      { kind: "trash", ids: [""] },
+      { kind: "rating", ids: ["save-1"], rating: 6 },
+      { kind: "rating", ids: ["save-1"], rating: -1 },
+      { kind: "purge", ids: ["save-1"] },
+    ];
+    for (const input of refused) {
+      expect(RemoteBulkEditInputSchema.safeParse(input).success).toBe(false);
+    }
   });
 });

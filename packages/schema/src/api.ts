@@ -224,6 +224,10 @@ export const ApiSavesGetParamsSchema = z
       .optional()
       .catch(undefined),
     source: z.string().optional().catch(undefined),
+    /** Only Saves filed directly in this folder. */
+    folderId: z.string().optional().catch(undefined),
+    /** Only Saves that carry this tag, spelled as stored. */
+    tag: z.string().optional().catch(undefined),
   })
   .catch({});
 

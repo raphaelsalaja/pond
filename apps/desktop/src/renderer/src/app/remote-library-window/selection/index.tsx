@@ -16,10 +16,12 @@ interface SelectionProps {
   folders: ReadonlyArray<RemoteFolder>;
   /** Splits what was typed into tags. */
   tagsIn: (draft: string) => Array<string>;
-  /** Called after the server applied an edit, to read the sidebar and Saves again. */
-  onChanged: () => void | Promise<void>;
-  /** Called after the server moved the Saves to Trash. */
-  onTrashed: (ids: ReadonlyArray<string>) => void;
+  /** Called after the server applied an edit, with what to say, to read the sidebar and Saves again. */
+  onChanged: (message: string) => void | Promise<void>;
+  /** Called when an edit was refused or couldn't be sent, with why. */
+  onRefused: (message: string) => void;
+  /** Called after the server moved Saves to Trash, with the ones this edit moved and whether others were in Trash already. */
+  onTrashed: (ids: ReadonlyArray<string>, behind: boolean) => void;
   onClear: () => void;
 }
 
@@ -30,38 +32,43 @@ export function Selection({
   folders,
   tagsIn,
   onChanged,
+  onRefused,
   onTrashed,
   onClear,
 }: SelectionProps) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  /** The rating last given to exactly these Saves. Until then their ratings may differ. */
+  const key = ids.join("\n");
+  const [rated, setRated] = useState<{ key: string; rating: number } | null>(
+    null,
+  );
 
   const edit = async (input: RemoteBulkEditInput) => {
     if (pending) return false;
     setPending(true);
-    setError(null);
-    setNotice(null);
     try {
       const result = await api.editMany(input);
       if (!result.ok) {
-        setError(result.error);
+        onRefused(result.error);
         return false;
       }
       if (input.kind === "trash") {
-        onTrashed(input.ids);
+        /** Saves another client already moved to Trash aren't this window's to bring back. */
+        if (result.ids.length > 0) {
+          onTrashed(result.ids, result.ids.length < input.ids.length);
+        } else await onChanged("Those Saves were already in Trash.");
         return true;
       }
-      setNotice(
+      if (input.kind === "rating") setRated({ key, rating: input.rating });
+      await onChanged(
         result.changed === 1
           ? "Changed 1 Save."
           : `Changed ${result.changed} Saves.`,
       );
-      await onChanged();
       return true;
     } catch {
-      setError("Pond couldn't send that change. Try again.");
+      onRefused("Pond couldn't send that change. Try again.");
       return false;
     } finally {
       setPending(false);
@@ -106,11 +113,20 @@ export function Selection({
       <div className={styles.row}>
         <Rating
           size="sm"
-          value={0}
+          value={rated?.key === key ? rated.rating : null}
+          disabled={pending}
           onValueChange={(rating) =>
             void edit({ kind: "rating", ids: all, rating })
           }
         />
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          onClick={() => void edit({ kind: "rating", ids: all, rating: 0 })}
+        >
+          Clear Rating
+        </Button>
         <Button
           size="sm"
           variant="secondary"
@@ -155,16 +171,6 @@ export function Selection({
             ))}
           </Chip.Root>
         </section>
-      ) : null}
-      {error ? (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className={styles.notice} role="status">
-          {notice}
-        </p>
       ) : null}
       <Button
         size="sm"

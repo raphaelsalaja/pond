@@ -57,20 +57,6 @@
   color: var(--ds-foreground-tertiary);
 }
 
-.error {
-  margin: 0;
-  font-size: var(--ds-text-small);
-  line-height: var(--ds-leading-small);
-  color: var(--ds-danger-foreground);
-}
-
-.notice {
-  margin: 0;
-  font-size: var(--ds-text-small);
-  line-height: var(--ds-leading-small);
-  color: var(--ds-foreground-secondary);
-}
-
 .trash {
   align-self: flex-start;
 }

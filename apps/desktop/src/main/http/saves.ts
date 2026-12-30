@@ -132,7 +132,8 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
     const source = params.source
       ? SOURCES.find((entry) => entry === params.source)
       : undefined;
-    const wholeLibrary = !ids.length && !params.source;
+    const wholeLibrary =
+      !ids.length && !params.source && !params.folderId && !params.tag;
     const data = await selectApiSaves(runtime, {
       where: and(
         includeDeleted
@@ -145,6 +146,13 @@ export function savesRoutes(runtime: ApiRuntime = apiRuntime): Hono {
           ? source
             ? eq(saves.source, source)
             : sql`0`
+          : undefined,
+        /** The same Saves the folder and tag counts of `/library/folders` and `/library/tags` cover, whatever their status. */
+        params.folderId
+          ? sql`${saves.id} in (select sf.save_id from save_folders sf where sf.folder_id = ${params.folderId})`
+          : undefined,
+        params.tag
+          ? sql`exists (select 1 from json_each(${saves.tags}) where value = ${params.tag})`
           : undefined,
       ),
       limit,
