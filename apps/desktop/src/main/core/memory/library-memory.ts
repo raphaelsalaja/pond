@@ -5,25 +5,34 @@ import { memoryEmbedder } from "../query-embeddings";
 import { backfillMemoryVectors, reconcileMemory } from "./memory-index";
 import type { MemoryReconcileReport } from "./memory-index";
 
-let embedding: Promise<void> | null = null;
+/**
+ * The pass running for each Library's index. One slot for the whole app would let a pass
+ * still finishing for a Library that closed swallow the first pass of the one that opened.
+ */
+const embedding = new Map<Db["$raw"], Promise<void>>();
 
-/** Fills missing memory vectors one batch at a time, once per Library at a time. */
-export function embedLibraryMemory(db: Db): void {
-  embedding ??= (async () => {
-    const embedder = await memoryEmbedder();
-    if (!embedder) return;
-    for (;;) {
-      if (!db.$raw.open) return;
-      const batch = await backfillMemoryVectors(db.$raw, embedder);
-      if (!batch.hasMore) return;
-    }
-  })()
-    .catch((cause: unknown) =>
-      log.warn("[pond memory] couldn't embed memory", cause),
-    )
-    .finally(() => {
-      embedding = null;
-    });
+/** Fills missing memory vectors one batch at a time, one pass per Library at a time. */
+export function embedLibraryMemory(db: Db, embedderFor = memoryEmbedder): void {
+  const sqlite = db.$raw;
+  if (embedding.has(sqlite)) return;
+  embedding.set(
+    sqlite,
+    (async () => {
+      const embedder = await embedderFor();
+      if (!embedder) return;
+      for (;;) {
+        if (!sqlite.open) return;
+        const batch = await backfillMemoryVectors(sqlite, embedder);
+        if (!batch.hasMore) return;
+      }
+    })()
+      .catch((cause: unknown) =>
+        log.warn("[pond memory] couldn't embed memory", cause),
+      )
+      .finally(() => {
+        embedding.delete(sqlite);
+      }),
+  );
 }
 
 /**
