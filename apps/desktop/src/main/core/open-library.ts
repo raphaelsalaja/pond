@@ -1,4 +1,4 @@
-import { guestLibrary } from "../database/guest";
+import { guestLibrary, outsideLibrary } from "../database/guest";
 import { openLibrary, shownLibrary } from "../db";
 import type { Db } from "../db";
 import { libraryNameFromPath } from "../lib/library-id";
@@ -32,13 +32,15 @@ export async function inOpenLibrary<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * As `inOpenLibrary`, for a call that can come before a Library is open or while none can
- * be: it never opens one, and with none open `run` works as it always has.
+ * Runs a window's call in the Library the window shows. The call starts from no Library,
+ * whatever it inherited from where its listener was made, so it never stays in one that
+ * has closed. It never opens a Library: with none open, `run` works as it always has.
  */
 export function inShownLibrary<T>(run: () => Promise<T>): Promise<T> {
-  const shown = shownLibrary();
-  if (!shown || guestLibrary.getStore()) return run();
-  return enter(shown, run);
+  return outsideLibrary(() => {
+    const shown = shownLibrary();
+    return shown ? enter(shown, run) : run();
+  });
 }
 
 function enter<T>(

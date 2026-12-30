@@ -11,6 +11,7 @@ import type { ReasonResult } from "../../shared/query-contracts-shared";
 import { isAuxiliaryKind, POSTER_KIND } from "../../shared/save-file-names";
 import type { SaveFileFailure } from "../../shared/saves-contracts-shared";
 import { inShownLibrary } from "../core/open-library";
+import { outsideLibrary } from "../database/guest";
 import { getDb } from "../db";
 import { labelWork } from "../lib/main-thread-work";
 import { canonicalPondSaveId } from "../lib/pond-url";
@@ -43,7 +44,10 @@ export function safeHandle<Args extends Array<unknown>, R>(
       );
       throw new Error("untrusted sender");
     }
-    return labelWork(`ipc:${channel}`, () => handler(event, ...args));
+    /** A call starts in no Library; a Library channel then enters the one the window shows. */
+    return outsideLibrary(() =>
+      labelWork(`ipc:${channel}`, () => handler(event, ...args)),
+    );
   });
 }
 
