@@ -5,7 +5,7 @@ import {
   clearPendingSessionSource,
   setPendingSessionSource,
 } from "../../pending-session";
-import { safeHandle } from "../helpers";
+import { libraryHandle } from "../helpers";
 
 /** Refresh reaches every source's harvester, so it loads on the first call instead of at launch. */
 const loadRefresh = () => import("../../core/refresh");
@@ -13,7 +13,7 @@ const loadBackfill = () => import("../../core/refresh/backfill");
 const loadArchiveBackfill = () => import("../../core/refresh/archive-backfill");
 
 export function registerRefreshHandlers(): void {
-  safeHandle(IPC.refreshSave, async (_, id: string) => {
+  libraryHandle(IPC.refreshSave, async (_, id: string) => {
     try {
       const { refreshSave } = await loadRefresh();
       return await refreshSave(String(id));
@@ -23,7 +23,7 @@ export function registerRefreshHandlers(): void {
     }
   });
 
-  safeHandle(
+  libraryHandle(
     IPC.refreshBackfillStart,
     async (
       _,
@@ -48,13 +48,13 @@ export function registerRefreshHandlers(): void {
     },
   );
 
-  safeHandle(IPC.refreshBackfillCancel, async () => {
+  libraryHandle(IPC.refreshBackfillCancel, async () => {
     const { cancelRefreshBackfill } = await loadBackfill();
     cancelRefreshBackfill();
     return { ok: true as const };
   });
 
-  safeHandle(IPC.archiveBackfillStart, async () => {
+  libraryHandle(IPC.archiveBackfillStart, async () => {
     try {
       const { startArchiveBackfill } = await loadArchiveBackfill();
       return await startArchiveBackfill("user");
@@ -64,7 +64,7 @@ export function registerRefreshHandlers(): void {
     }
   });
 
-  safeHandle(IPC.archiveSite, async (_, id: string) => {
+  libraryHandle(IPC.archiveSite, async (_, id: string) => {
     try {
       const { archiveSiteForSave } = await loadArchiveBackfill();
       return await archiveSiteForSave(String(id));
@@ -74,7 +74,7 @@ export function registerRefreshHandlers(): void {
     }
   });
 
-  safeHandle(IPC.sourceConnect, async (_, source: string) => {
+  libraryHandle(IPC.sourceConnect, async (_, source: string) => {
     try {
       if (!isSource(source)) return { ok: false as const, mode: "external" };
       if (connectsByHandle(source)) {
@@ -89,7 +89,7 @@ export function registerRefreshHandlers(): void {
     }
   });
 
-  safeHandle(
+  libraryHandle(
     IPC.sourceConnectHandle,
     async (_, source: string, handle: string) => {
       try {
@@ -106,7 +106,7 @@ export function registerRefreshHandlers(): void {
     },
   );
 
-  safeHandle(IPC.sourceStatus, async (_, source: string) => {
+  libraryHandle(IPC.sourceStatus, async (_, source: string) => {
     try {
       const connected = isSource(source)
         ? await (await loadRefresh()).isSourceConnected(source)
@@ -118,7 +118,7 @@ export function registerRefreshHandlers(): void {
     }
   });
 
-  safeHandle(IPC.sessionPendingClear, async (_, source?: string) => {
+  libraryHandle(IPC.sessionPendingClear, async (_, source?: string) => {
     if (source !== undefined && isSource(source)) {
       clearPendingSessionSource(source);
     } else {

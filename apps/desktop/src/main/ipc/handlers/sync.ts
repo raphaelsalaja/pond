@@ -6,14 +6,14 @@ import {
   resumeAll,
   resumeSource,
 } from "../../core/pipeline/rate-governor";
-import { safeHandle } from "../helpers";
+import { libraryHandle } from "../helpers";
 
 /** Sync reaches every source's client, so it loads on the first call instead of at launch. */
 const loadSync = () => import("../../core/sync");
 const loadWatches = () => import("../../core/sync/watches");
 
 export function registerSyncHandlers(): void {
-  safeHandle(
+  libraryHandle(
     IPC.syncRunNow,
     async (_, accountId: string, opts?: { forceFull?: boolean }) => {
       const id = String(accountId);
@@ -37,7 +37,7 @@ export function registerSyncHandlers(): void {
     },
   );
 
-  safeHandle(IPC.syncStatus, async (_, accountId: string) => {
+  libraryHandle(IPC.syncStatus, async (_, accountId: string) => {
     const id = String(accountId);
     const { getAccountSync, isSyncing } = await loadSync();
     const { getWatch, getWatchSync } = await loadWatches();
@@ -52,7 +52,7 @@ export function registerSyncHandlers(): void {
     };
   });
 
-  safeHandle(IPC.syncRunAll, async (_, opts?: { forceFull?: boolean }) => {
+  libraryHandle(IPC.syncRunAll, async (_, opts?: { forceFull?: boolean }) => {
     const { isSyncAllSourcesRunning, syncAllSources } = await loadSync();
     if (isSyncAllSourcesRunning()) {
       return { ok: false as const, reason: "already_running" as const };
@@ -64,7 +64,7 @@ export function registerSyncHandlers(): void {
     return { ok: true as const };
   });
 
-  safeHandle(IPC.syncCancel, async (_, accountId: string) => {
+  libraryHandle(IPC.syncCancel, async (_, accountId: string) => {
     const id = String(accountId);
     const { isSyncing, stopSync } = await loadSync();
     const running = isSyncing(id);
@@ -72,13 +72,13 @@ export function registerSyncHandlers(): void {
     return { ok: true as const, running };
   });
 
-  safeHandle(IPC.governorSetPaused, async (_, paused: boolean) => {
+  libraryHandle(IPC.governorSetPaused, async (_, paused: boolean) => {
     if (paused) await pauseAll();
     else await resumeAll();
     return { ok: true as const, allPaused: isAllPaused() };
   });
 
-  safeHandle(IPC.governorResumeSource, async (_, source: string) => {
+  libraryHandle(IPC.governorResumeSource, async (_, source: string) => {
     if (isSource(source)) await resumeSource(source);
     return { ok: true as const };
   });

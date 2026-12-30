@@ -24,6 +24,7 @@ import {
   writeLockFile,
 } from "../core/library-holder";
 import { inOpenLibrary, inShownLibrary } from "../core/open-library";
+import { inWindowLibrary } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary, outsideLibrary } from "./guest";
@@ -210,6 +211,19 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     });
 
     expect(await getDb()).not.toBe(first);
+  });
+
+  it("runs a Library channel's call in the Library shown, with the call's own arguments", async () => {
+    await getDb();
+    const where = inWindowLibrary((id: string) => ({
+      id,
+      root: guestLibrary.getStore()?.paths.libraryRoot,
+    }));
+
+    expect(await where("a-save")).toEqual({
+      id: "a-save",
+      root: join(root, "Open.pond"),
+    });
   });
 
   it("changes Library outside the Library that asked, so what follows works on the new one", async () => {
