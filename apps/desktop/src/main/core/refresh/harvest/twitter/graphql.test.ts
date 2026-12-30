@@ -5,7 +5,7 @@ import {
   draftFromRichPost,
 } from "../../../capture/tweet-draft";
 import { draftFromRichTweet } from "./draft";
-import { parseBookmarksResponses } from "./graphql";
+import { parseBookmarksResponses, upgradeTwimg } from "./graphql";
 
 function tweetEntry(
   id: string,
@@ -519,5 +519,19 @@ describe("parseBookmarksResponses", () => {
 
       expect(rich.get("900")?.author.handle).toBe("lou");
     });
+  });
+});
+
+describe("upgradeTwimg", () => {
+  it("asks for the original of a WebP photo in a format X serves", () => {
+    expect(
+      upgradeTwimg("https://pbs.twimg.com/media/Cover?format=webp&name=small"),
+    ).toBe("https://pbs.twimg.com/media/Cover?format=jpg&name=orig");
+  });
+
+  it("keeps the format X names for the upload", () => {
+    expect(upgradeTwimg("https://pbs.twimg.com/media/Cover.png")).toBe(
+      "https://pbs.twimg.com/media/Cover.png?name=orig",
+    );
   });
 });

@@ -287,3 +287,107 @@ describe("mixed carousel names", () => {
     ]);
   });
 });
+
+describe("X photo originals", () => {
+  const media = "https://pbs.twimg.com/media/Photo1";
+  const stored = `${media}?format=webp&name=orig`;
+
+  /** Answers each variant with the status given for it, and 404 for the rest. */
+  async function fetchVariants(
+    url: string,
+    statuses: Record<string, number>,
+  ): Promise<{
+    entry: Awaited<ReturnType<typeof fetchMediaBatch>>[number] | undefined;
+    requested: Array<string>;
+  }> {
+    const image = await png();
+    const requested: Array<string> = [];
+    const fetcher: MediaFetcher = async (asked) => {
+      requested.push(asked.replace(`${media}?`, ""));
+      const status = statuses[asked.replace(`${media}?`, "")] ?? 404;
+      return status === 200
+        ? new Response(new Uint8Array(image), {
+            headers: { "content-type": "image/png" },
+          })
+        : new Response("", { status });
+    };
+    const [entry] = await fetchMediaBatch([{ url }], { stagingDir, fetcher });
+    return { entry, requested };
+  }
+
+  it("downloads the original as a JPEG when X refuses the stored format", async () => {
+    const { entry, requested } = await fetchVariants(stored, {
+      "format=jpg&name=orig": 200,
+    });
+
+    expect(requested).toEqual([
+      "format=webp&name=orig",
+      "format=jpg&name=orig",
+    ]);
+    expect(entry?.url).toBe(stored);
+    expect(entry?.file).not.toBeNull();
+    expect(entry?.miss).toBeUndefined();
+  });
+
+  it("downloads the original as a PNG when the upload was one", async () => {
+    const { entry, requested } = await fetchVariants(stored, {
+      "format=png&name=orig": 200,
+    });
+
+    expect(requested).toEqual([
+      "format=webp&name=orig",
+      "format=jpg&name=orig",
+      "format=png&name=orig",
+    ]);
+    expect(entry?.file).not.toBeNull();
+  });
+
+  it("settles for the large size only after both originals are gone", async () => {
+    const { entry, requested } = await fetchVariants(stored, {
+      "format=webp&name=large": 200,
+    });
+
+    expect(requested).toEqual([
+      "format=webp&name=orig",
+      "format=jpg&name=orig",
+      "format=png&name=orig",
+      "format=webp&name=large",
+    ]);
+    expect(entry?.file).not.toBeNull();
+  });
+
+  it("retries an original that failed for now instead of taking a smaller size", async () => {
+    const { entry, requested } = await fetchVariants(stored, {
+      "format=jpg&name=orig": 503,
+      "format=webp&name=large": 200,
+    });
+
+    expect(requested).toEqual([
+      "format=webp&name=orig",
+      "format=jpg&name=orig",
+    ]);
+    expect(entry).toMatchObject({ file: null, miss: "transient" });
+  });
+
+  it("reports a photo that is gone in every variant", async () => {
+    const { entry, requested } = await fetchVariants(stored, {});
+
+    expect(requested).toHaveLength(4);
+    expect(entry).toMatchObject({ url: stored, file: null, miss: "permanent" });
+  });
+
+  it("asks once for a missing file from any other site", async () => {
+    const url = "https://cdn.example.com/media/Photo1?format=webp&name=orig";
+    const requested: Array<string> = [];
+    const [entry] = await fetchMediaBatch([{ url }], {
+      stagingDir,
+      fetcher: async (asked) => {
+        requested.push(asked);
+        return new Response("", { status: 404 });
+      },
+    });
+
+    expect(requested).toEqual([url]);
+    expect(entry).toMatchObject({ file: null, miss: "permanent" });
+  });
+});

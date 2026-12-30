@@ -135,7 +135,51 @@ async function downloadMedia(
   }
 }
 
+/**
+ * X serves a photo's original only in the format it was uploaded in, so a stored link can name one X refuses.
+ * The other original comes next, then the large size in the stored format, which X serves for every photo.
+ */
+function twimgOriginalFallbacks(url: string): Array<string> {
+  const stored = URL.parse(url);
+  const format = stored?.searchParams.get("format");
+  if (
+    !stored ||
+    !format ||
+    stored.hostname !== "pbs.twimg.com" ||
+    !stored.pathname.startsWith("/media/") ||
+    stored.searchParams.get("name") !== "orig"
+  ) {
+    return [];
+  }
+  const variant = (as: string, name: string): string => {
+    const next = new URL(stored);
+    next.searchParams.set("format", as);
+    next.searchParams.set("name", name);
+    return next.toString();
+  };
+  return [
+    ...["jpg", "png"].flatMap((as) =>
+      as === format ? [] : [variant(as, "orig")],
+    ),
+    variant(format, "large"),
+  ];
+}
+
+/** Only a variant X says is gone gives way to the next, so a busy server never costs a Save its original. */
 async function fetchMediaToStagedFile(
+  media: MediaBatchRequest,
+  index: number,
+  options: MediaBatchOptions,
+): Promise<StagedFetchOutcome> {
+  let outcome = await fetchUrlToStagedFile(media, index, options);
+  for (const url of twimgOriginalFallbacks(media.url)) {
+    if (!("miss" in outcome) || outcome.miss !== "permanent") break;
+    outcome = await fetchUrlToStagedFile({ ...media, url }, index, options);
+  }
+  return outcome;
+}
+
+async function fetchUrlToStagedFile(
   media: MediaBatchRequest,
   index: number,
   options: MediaBatchOptions,

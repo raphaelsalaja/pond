@@ -16,3 +16,26 @@ describe("parseMetric", () => {
     expect(parseMetric("2.4K Bookmarks")).toBe(2400);
   });
 });
+
+describe("upgradeTwimgUrl", () => {
+  const { upgradeTwimgUrl } = inPageTwitterNormalize();
+
+  it("asks for the original of a photo the page shows as WebP in a format X serves", () => {
+    expect(
+      upgradeTwimgUrl(
+        "https://pbs.twimg.com/media/Photo1?format=webp&name=small",
+      ),
+    ).toBe("https://pbs.twimg.com/media/Photo1?format=jpg&name=orig");
+  });
+
+  it("keeps the format of a JPEG or PNG photo", () => {
+    expect(
+      upgradeTwimgUrl(
+        "https://pbs.twimg.com/media/Photo1?format=png&name=small",
+      ),
+    ).toBe("https://pbs.twimg.com/media/Photo1?format=png&name=orig");
+    expect(upgradeTwimgUrl("https://pbs.twimg.com/media/Photo1.jpg")).toBe(
+      "https://pbs.twimg.com/media/Photo1.jpg?name=orig",
+    );
+  });
+});
