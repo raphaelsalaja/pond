@@ -12,6 +12,53 @@ export interface WatchedFolderEdit<Result> {
   result: Result;
 }
 
+/** The Library a folder belongs to, or null for one saved before folders had an owner. */
+function ownerOf(folder: WatchedFolder): string | null {
+  return folder.libraryId ?? null;
+}
+
+/**
+ * The folders of one Library, out of every folder this computer watches. With no Library
+ * (`null`), the folders that have no owner yet.
+ */
+export function libraryFolders(
+  all: Folders,
+  libraryId: string | null,
+): Array<WatchedFolder> {
+  return all.filter((folder) => ownerOf(folder) === libraryId);
+}
+
+/**
+ * Puts one Library's folders back among the others', each marked as that Library's.
+ * Another Library's folders, and those still without an owner, stay as they were.
+ */
+export function withLibraryFolders(
+  all: Folders,
+  libraryId: string | null,
+  mine: Folders,
+): Array<WatchedFolder> {
+  const others = all.filter((folder) => ownerOf(folder) !== libraryId);
+  return [
+    ...others,
+    ...mine.map((folder) =>
+      libraryId === null ? folder : { ...folder, libraryId },
+    ),
+  ];
+}
+
+/** Gives the folders named in `ids` that have no owner yet to a Library. */
+export function claimFolders(
+  all: Folders,
+  libraryId: string,
+  ids: ReadonlySet<string>,
+): Array<WatchedFolder> {
+  return all.map((folder) =>
+    ownerOf(folder) === null && ids.has(folder.id)
+      ? { ...folder, libraryId }
+      : folder,
+  );
+}
+
 export type PathOverlap = "same" | "inside" | "contains";
 
 /** How `path` sits against `other`: the same folder, inside it, or holding it. */
