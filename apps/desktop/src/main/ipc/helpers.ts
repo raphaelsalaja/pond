@@ -10,6 +10,7 @@ import { POND_PROTOCOL } from "../../shared/constants";
 import type { ReasonResult } from "../../shared/query-contracts-shared";
 import { isAuxiliaryKind, POSTER_KIND } from "../../shared/save-file-names";
 import type { SaveFileFailure } from "../../shared/saves-contracts-shared";
+import { inShownLibrary } from "../core/open-library";
 import { getDb } from "../db";
 import { labelWork } from "../lib/main-thread-work";
 import { canonicalPondSaveId } from "../lib/pond-url";
@@ -44,6 +45,22 @@ export function safeHandle<Args extends Array<unknown>, R>(
     }
     return labelWork(`ipc:${channel}`, () => handler(event, ...args));
   });
+}
+
+/** Makes `handler` run in the Library the window shows, so a call still running when another opens stays where it started. */
+export function inWindowLibrary<Args extends Array<unknown>, R>(
+  handler: (...args: Args) => R | Promise<R>,
+): (...args: Args) => Promise<R> {
+  return (...args: Args) => inShownLibrary<R>(async () => handler(...args));
+}
+
+/** `safeHandle` for a channel that reads or edits the Library. */
+export function libraryHandle<Args extends Array<unknown>, R>(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<R>,
+  bus: IpcMain = electron.ipcMain,
+): void {
+  safeHandle(channel, inWindowLibrary(handler), bus);
 }
 
 type SaveFileRef = { kind: string; path: string };
