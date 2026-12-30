@@ -1,4 +1,12 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SaveFile } from "@pond/schema/db";
@@ -688,6 +696,30 @@ describe.skipIf(!nativeAvailable())(
         });
       } finally {
         await allow(true);
+      }
+    });
+
+    it("says only what it knows when the Library's files are newer than its index", async () => {
+      const { savesDir } = closed.paths;
+      const { atime, mtime } = statSync(savesDir);
+      const later = new Date(Date.now() + 60_000);
+      /** A server on this computer with its own data folder leaves the same trace as another computer. */
+      utimesSync(savesDir, later, later);
+      try {
+        const refusal = {
+          http: 409,
+          error: {
+            code: "library_unavailable",
+            message:
+              "This Library changed since Pond last opened it on this computer. Open it in Pond on this computer, then run the request again.",
+          },
+        };
+        expect(await post("/note", note)).toMatchObject(refusal);
+        expect(await post("/get", { libraryId: closed.id })).toMatchObject(
+          refusal,
+        );
+      } finally {
+        utimesSync(savesDir, atime, mtime);
       }
     });
   },
