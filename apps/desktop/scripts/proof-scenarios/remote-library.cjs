@@ -276,9 +276,12 @@ exports.run = async (ctx) => {
   /** Merging offers the other tags only, then asks, saying it can't be undone here. */
   await pick("Actions for tag docks", "Merge Into");
   await ctx.waitFor(
-    `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === "reference")`,
+    () =>
+      ctx.eval(
+        `[...document.querySelectorAll('[role="menuitem"]')].some((entry) => entry.textContent.trim() === "reference")`,
+        on,
+      ),
     10_000,
-    on,
   );
   await ctx.eval(
     `[...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent.trim() === "reference").click()`,
@@ -292,9 +295,8 @@ exports.run = async (ctx) => {
     on,
   );
   await ctx.waitFor(
-    `!document.querySelector('[role="alertdialog"]')`,
+    () => ctx.eval(`!document.querySelector('[role="alertdialog"]')`, on),
     10_000,
-    on,
   );
   await pick("Actions for tag docks", "Remove Tag");
   await ctx.waitFor('[role="alertdialog"]', 10_000, on);
