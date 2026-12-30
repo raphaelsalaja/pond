@@ -33,7 +33,24 @@ export function visitedLibrary(): LibraryContext | undefined {
  * and would go on asking for it after it closed.
  */
 export function outsideLibrary<T>(run: () => T): T {
-  return guestLibrary.exit(run);
+  return guestLibrary.exit(() => beforeLibraryOpens.exit(run));
+}
+
+/** Set for work that asked for the Library the window shows before any was open. */
+const beforeLibraryOpens = new AsyncLocalStorage<true>();
+
+/**
+ * Runs work that belongs to the Library the window shows, started while none is open: at
+ * launch before the index is ready, or halfway through a switch. Its reads wait for the
+ * Library that opens. It is left the same way a Library is, with `outsideLibrary`.
+ */
+export function untilLibraryOpens<T>(run: () => T): T {
+  return beforeLibraryOpens.run(true, run);
+}
+
+/** Whether the running code asked for the Library the window shows before any was open. */
+export function awaitsLibrary(): boolean {
+  return beforeLibraryOpens.getStore() === true;
 }
 
 /** Runs work in the Library that was current when the scope was taken. */

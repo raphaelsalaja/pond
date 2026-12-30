@@ -87,6 +87,26 @@ async function missedByTheApp() {
   return getDb();
 }
 
+async function sharedByTwoCallers() {
+  return getDb();
+}
+
+async function firstThroughShared() {
+  return sharedByTwoCallers();
+}
+
+async function secondThroughShared() {
+  return sharedByTwoCallers();
+}
+
+async function askedBeforeItOpened() {
+  return getDb();
+}
+
+async function leftItsCall() {
+  return getDb();
+}
+
 async function placedInTheApp() {
   return getDb();
 }
@@ -595,8 +615,45 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       entry.site.includes("missedByTheApp"),
     );
     expect(read?.site).toMatch(
-      /^missedByTheApp \(lifecycle\.test\.ts:\d+:\d+\)$/,
+      /^missedByTheApp \(lifecycle\.test\.ts:\d+:\d+\)/,
     );
+    expect(read?.site).not.toMatch(/[\\/]/);
+  });
+
+  it("tells apart two callers that reach the index through the same function", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+
+    await firstThroughShared();
+    await secondThroughShared();
+
+    const trails = unplacedLibraryReads()
+      .map((read) => read.site)
+      .filter((site) => site.startsWith("sharedByTwoCallers"));
+    expect(trails.some((site) => site.includes("firstThroughShared"))).toBe(
+      true,
+    );
+    expect(trails.some((site) => site.includes("secondThroughShared"))).toBe(
+      true,
+    );
+  });
+
+  it("answers a call for the Library shown that came before any was open, without a report", async () => {
+    setLibraryHost("app");
+
+    const db = await inShownLibrary(askedBeforeItOpened);
+
+    expect(db.$raw.open).toBe(true);
+    expect(shownLibrary()?.db).toBe(db);
+    expect(reported("askedBeforeItOpened")).toBe(0);
+  });
+
+  it("reports a read that left the call it came from, also before a Library is open", async () => {
+    setLibraryHost("app");
+
+    await inShownLibrary(() => outsideLibrary(leftItsCall));
+
+    expect(reported("leftItsCall")).toBe(1);
   });
 
   it("reports nothing for a read the app makes inside a Library, or for opening the one it shows", async () => {

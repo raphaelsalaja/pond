@@ -1,6 +1,7 @@
 import type { SyncAction } from "@pond/schema/db";
 import { z } from "zod";
 import { schedule } from "../../lib/scheduler";
+import { libraryJob } from "../open-library";
 
 const CHECK_EVERY_MS = 5 * 60 * 1000;
 /** Learning reads in small runs, so turning it on never sends a whole Library to a model at once. */
@@ -17,13 +18,13 @@ export function startFishRoutines(runtime: {
     name: "fish-routines",
     every: CHECK_EVERY_MS,
     initialDelay: 60_000,
-    fn: async () => (await import("./routines")).runDueRoutines(),
+    fn: libraryJob(async () => (await import("./routines")).runDueRoutines()),
   });
   schedule({
     name: "fish-learning",
     every: LEARN_EVERY_MS,
     initialDelay: 5 * 60_000,
-    fn: async () => (await import("./learn")).runFishLearning(),
+    fn: libraryJob(async () => (await import("./learn")).runFishLearning()),
   });
   const created = new Set<string>();
   const reviewing = new Set<string>();
