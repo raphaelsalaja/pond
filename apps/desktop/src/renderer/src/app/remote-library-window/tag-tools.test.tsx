@@ -205,6 +205,25 @@ describe("Remote Library window tag tools", () => {
     ]);
   });
 
+  it("says so when the tag has no Saves or the group has no tags", async () => {
+    await withGroups();
+    await act(async () => button("New Tag").click());
+    await settle();
+    await answer("unused", "Create");
+    await choose("Actions for tag unused", "Convert to Group");
+    expect(document.body.textContent).toContain(
+      'A tag group named "unused" is made, and the tag is removed. No Save has it.',
+    );
+    await act(async () => dialogButton("Cancel").click());
+    await settle();
+
+    await chooseIn("Actions for group Places", "Merge Into", "Weather");
+    expect(document.body.textContent).toContain(
+      'The group "Places" has no tags and is removed.',
+    );
+    await act(async () => dialogButton("Cancel").click());
+  });
+
   it("offers a lone group nothing to merge into", async () => {
     const { api } = fakeApi();
     window.pondRemoteLibrary = api;

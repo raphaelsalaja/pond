@@ -122,9 +122,12 @@ export function TagManager({
   const confirmToGroup = (tag: RemoteTag) =>
     Dialog.confirm({
       title: `Convert "${tag.name}" to a Group`,
-      description: `A tag group named "${tag.name}" is made, and the tag is removed from ${
-        tag.count === 1 ? "1 Save" : `${tag.count} Saves`
-      }. This can't be undone from this window.`,
+      description:
+        tag.count === 0
+          ? `A tag group named "${tag.name}" is made, and the tag is removed. No Save has it.`
+          : `A tag group named "${tag.name}" is made, and the tag is removed from ${
+              tag.count === 1 ? "1 Save" : `${tag.count} Saves`
+            }. This can't be undone from this window.`,
       confirmLabel: "Convert",
       confirmVariant: "destructive",
       onConfirm: () =>
@@ -138,11 +141,14 @@ export function TagManager({
   const confirmGroupMerge = (from: RemoteTagGroup, to: string) =>
     Dialog.confirm({
       title: `Merge "${from.name}" Into "${to}"`,
-      description: `${
-        from.tagNames.length === 1
-          ? "1 tag moves"
-          : `${from.tagNames.length} tags move`
-      } to "${to}", and the group "${from.name}" is removed. The tags stay on their Saves. This can't be undone from this window.`,
+      description:
+        from.tagNames.length === 0
+          ? `The group "${from.name}" has no tags and is removed.`
+          : `${
+              from.tagNames.length === 1
+                ? "1 tag moves"
+                : `${from.tagNames.length} tags move`
+            } to "${to}", and the group "${from.name}" is removed. The tags stay on their Saves. This can't be undone from this window.`,
       confirmLabel: "Merge",
       confirmVariant: "destructive",
       onConfirm: () => send({ kind: "group.merge", from: from.name, to }),

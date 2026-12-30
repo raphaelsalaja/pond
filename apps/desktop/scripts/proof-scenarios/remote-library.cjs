@@ -299,10 +299,6 @@ exports.run = async (ctx) => {
     on,
   );
   await reply("to sort", "Create");
-  await ctx.waitFor(
-    async () => (await serverTags(port)).includes("to sort"),
-    10_000,
-  );
   await ctx.waitFor('button[aria-label="Actions for tag to sort"]', 10_000, on);
   /** Converting a tag to a group asks first: it takes the tag off its Saves. */
   await pick("Actions for tag to sort", "Convert to Group");
@@ -319,6 +315,14 @@ exports.run = async (ctx) => {
     on,
   );
   /** Merging a group into another asks first, then moves its tags across. */
+  await pick("Actions for tag harbour", "Add to Group");
+  await ctx.waitFor(menuHas("to sort"), 10_000);
+  await pickOpen("to sort");
+  await ctx.waitFor(
+    'button[aria-label="Actions for harbour in to sort"]',
+    10_000,
+    on,
+  );
   await pick("Actions for group to sort", "Merge Into");
   await ctx.waitFor(menuHas("Sources"), 10_000);
   await pickOpen("Sources");
@@ -330,7 +334,8 @@ exports.run = async (ctx) => {
     on,
   );
   await ctx.waitFor(
-    async () => (await sidebar("Tag Groups")) === "Sources1|reference1",
+    async () =>
+      (await sidebar("Tag Groups")) === "Sources2|reference1|harbour0",
     10_000,
   );
   await ctx.waitFor(
