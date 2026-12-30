@@ -1,8 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { statusFeed } from "@/features/downloads/lib/status-feed";
 import type { DownloadRow } from "@/features/downloads/lib/status-feed";
 import { downloadsSelection } from "@/features/downloads/state/downloads-selection";
 import type { NotifyOptions } from "@/shared/lib/toast";
-import { clearUnfinishedDownloads, trashDownloadRows } from "./actions";
+import {
+  canRefreshDownload,
+  clearUnfinishedDownloads,
+  refreshDownloadRows,
+  trashDownloadRows,
+} from "./actions";
 
 const row: DownloadRow = {
   id: "save-1",
@@ -47,7 +53,10 @@ function createTrashFake(outcome: "trashed" | "rejected") {
   };
 }
 
-afterEach(() => downloadsSelection.clear());
+afterEach(() => {
+  downloadsSelection.clear();
+  vi.restoreAllMocks();
+});
 
 it("moves downloads to Trash immediately and offers Undo", async () => {
   const fake = createTrashFake("trashed");
@@ -138,4 +147,96 @@ it("keeps the selection and skips the Undo notice when Trash fails", async () =>
   expect(fake.trashed).toEqual([["save-1"]]);
   expect(downloadsSelection.size()).toBe(1);
   expect(fake.notices).toEqual([]);
+});
+
+function download(
+  saveId: string,
+  status: DownloadRow["status"],
+  url = `https://example.com/${saveId}`,
+): DownloadRow {
+  return { ...row, id: saveId, saveId, status, url };
+}
+
+/** Records each Save sent to Refresh from Source and fails the ones named. */
+function refreshFake(...failing: Array<string>) {
+  const refreshed: Array<string> = [];
+  return {
+    refreshed,
+    refresh: async (id: string) => {
+      refreshed.push(id);
+      if (id === "throws") throw new Error("Library closed");
+      return { ok: !failing.includes(id) };
+    },
+  };
+}
+
+it("offers Refresh from Source only for failed downloads that have a link", () => {
+  expect(canRefreshDownload(download("a", "failed"))).toBe(true);
+  expect(canRefreshDownload(download("a", "dead"))).toBe(true);
+  expect(canRefreshDownload(download("a", "failed", ""))).toBe(false);
+  expect(canRefreshDownload(download("a", "failed", "pond:local/file"))).toBe(
+    false,
+  );
+  for (const status of [
+    "complete",
+    "running",
+    "waiting",
+    "cancelled",
+  ] as const) {
+    expect(canRefreshDownload(download("a", status))).toBe(false);
+  }
+});
+
+it("refreshes each failed Save in a mixed selection once", async () => {
+  const fake = refreshFake();
+  const failures = vi.spyOn(statusFeed, "error");
+  const rows = [
+    download("failed", "failed"),
+    { ...download("failed", "failed"), id: "failed-again" },
+    download("done", "complete"),
+    download("active", "running"),
+    download("dead", "dead"),
+    download("no-link", "failed", ""),
+  ];
+  downloadsSelection.set(rows);
+
+  await expect(refreshDownloadRows(rows, fake.refresh)).resolves.toBe(true);
+
+  expect(fake.refreshed).toEqual(["failed", "dead"]);
+  expect(downloadsSelection.size()).toBe(0);
+  expect(failures).not.toHaveBeenCalled();
+});
+
+it("says how many downloads could not be refreshed", async () => {
+  const fake = refreshFake("b");
+  const failures = vi.spyOn(statusFeed, "error");
+  const rows = [
+    download("a", "failed"),
+    download("b", "failed"),
+    download("throws", "dead"),
+    download("c", "dead"),
+  ];
+
+  await expect(refreshDownloadRows(rows, fake.refresh)).resolves.toBe(true);
+
+  expect(fake.refreshed).toEqual(["a", "b", "throws", "c"]);
+  expect(failures).toHaveBeenCalledWith(
+    "Refresh from source",
+    "Couldn't refresh 2 of 4 downloads from source. Try again.",
+  );
+});
+
+it("keeps the selection when no download could be refreshed", async () => {
+  const fake = refreshFake("a");
+  const failures = vi.spyOn(statusFeed, "error");
+  const rows = [download("a", "failed")];
+  downloadsSelection.set(rows);
+
+  await expect(refreshDownloadRows(rows, fake.refresh)).resolves.toBe(false);
+
+  expect(downloadsSelection.size()).toBe(1);
+  expect(failures).toHaveBeenCalledWith(
+    "Refresh from source",
+    "Couldn't refresh from source. Try again.",
+  );
 });
