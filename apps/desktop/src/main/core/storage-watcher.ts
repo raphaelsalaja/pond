@@ -22,7 +22,8 @@ interface StorageGuardStatus {
 
 let timer: NodeJS.Timeout | null = null;
 let intervalMs: number | null = null;
-let lastStatus: StorageGuardStatus = {
+/** What the guard reports before it has measured the open Library. */
+const UNMEASURED: StorageGuardStatus = {
   state: "ok",
   pondBytes: 0,
   capBytes: null,
@@ -30,6 +31,9 @@ let lastStatus: StorageGuardStatus = {
   action: "warn",
   appliedAt: new Date(0).toISOString(),
 };
+let lastStatus = UNMEASURED;
+/** Goes up each time the guard stops, so a measurement begun before then is told apart. */
+let stops = 0;
 
 let syncBlocked = false;
 let videoBlocked = false;
@@ -61,6 +65,9 @@ export function stopStorageWatcher(): void {
   intervalMs = null;
   syncBlocked = false;
   videoBlocked = false;
+  /** The Library is closing. Its size says nothing about the one that opens next. */
+  lastStatus = UNMEASURED;
+  stops += 1;
 }
 
 export async function applyStorageWatcherPrefs(): Promise<void> {
@@ -116,6 +123,7 @@ function clampInterval(minutes: number): number {
 }
 
 async function runTick(): Promise<void> {
+  const startedAt = stops;
   let prefs: Prefs;
   try {
     prefs = await getPrefs();
@@ -137,6 +145,8 @@ async function runTick(): Promise<void> {
     log.warn("[pond storage-watcher] snapshot failed", error);
     return;
   }
+  /** The guard stopped while this ran: the size belongs to a Library that has closed. */
+  if (startedAt !== stops) return;
 
   const cap =
     cfg.maxLibraryGb === null || cfg.maxLibraryGb === undefined
