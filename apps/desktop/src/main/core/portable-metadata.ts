@@ -2,7 +2,17 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { restoreOrganizationBundle } from "./organization-bundle";
 import { writeTagsBundle } from "./tags-bundle";
+/**
+ * Writes the open Library's metadata into its folder before it is copied, moved or renamed.
+ * Those changes run outside any Library, since they close one and open another, so this
+ * enters the Library the window shows for as long as it reads.
+ */
 export async function flushPortableMetadata(): Promise<void> {
+  const { inShownLibrary } = await import("./open-library");
+  await inShownLibrary(flushShownLibrary);
+}
+
+async function flushShownLibrary(): Promise<void> {
   const { getDb } = await import("../db");
   const { libraryRoot, saveFile } = await import("../paths");
   const { libraryStillOpen } = await import("./open-library");
