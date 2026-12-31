@@ -29,6 +29,7 @@ import {
   recentLibrariesFile,
 } from "./library-location-paths";
 import {
+  refusePickedFolder,
   reopenLibrary,
   resumeLibraryWork,
   suspendLibraryWork,
@@ -56,6 +57,8 @@ export const libraryLocationMaintenanceQueries = {
           return { ok: false, reason: "cancelled" as const };
         }
       }
+      /** A Library another window is editing is not read from while it changes. */
+      await refusePickedFolder(source);
       try {
         return {
           ok: true,
@@ -160,6 +163,7 @@ export const libraryLocationMaintenanceQueries = {
 
       const destResolved = resolve(ensurePondSuffix(dest)).replace(/\/+$/, "");
       const srcResolved = resolve(src);
+      await refusePickedFolder(destResolved);
 
       if (srcResolved === destResolved) {
         return { ok: false as const, reason: "same_path" as const };

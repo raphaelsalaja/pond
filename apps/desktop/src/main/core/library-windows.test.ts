@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
@@ -22,6 +22,13 @@ import {
   openLibrary,
   setLibraryHost,
 } from "../database/lifecycle";
+import {
+  guardLocationChanges,
+  LOCATION_CHANGES,
+  locationPaths,
+} from "../ipc/queries/library-location-guard";
+import type { LocationChange } from "../ipc/queries/library-location-guard";
+import type { QueryParams } from "../ipc/queries/params";
 import {
   besideLibraryOfWindow,
   forgetWindowLibrary,
@@ -58,6 +65,27 @@ function create(id: string): Transaction {
       status: "complete",
     },
   };
+}
+
+/** Each change but a switch and a rename, naming this Library's folder the way its query does. */
+function changesNaming(folder: string): Array<[LocationChange, QueryParams]> {
+  return [
+    [
+      "library.createAt",
+      { path: dirname(folder), name: basename(folder, ".pond") },
+    ],
+    ["library.move", { path: folder }],
+    ["library.backupTo", { path: folder.replace(/\.pond$/, "") }],
+    [
+      "library.restoreBackup",
+      { source: join(dirname(folder), "Backup.pond"), destination: folder },
+    ],
+    ["library.mergeFrom", { source: folder }],
+  ];
+}
+
+function switchingTo(folder: string): [LocationChange, QueryParams] {
+  return ["library.switchTo", { path: folder }];
 }
 
 interface Bounds {
@@ -311,9 +339,11 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
       ok: false,
       error: refusal,
     });
-    expect(await all.settleClosing([second])).toBe(refusal);
-    expect(await all.settleClosing([root])).toBe(refusal);
-    expect(await all.settleClosing([join(root, "Elsewhere.pond")])).toBeNull();
+    expect(await all.inTheWay([second])).toBe(refusal);
+    expect(await all.inTheWay([join(second, "items")])).toBe(refusal);
+    /** The folder that holds it, and a Library beside it, are nobody's. */
+    expect(await all.inTheWay([root])).toBeNull();
+    expect(await all.inTheWay([join(root, "Elsewhere.pond")])).toBeNull();
     await expect(
       inShownLibrary(() => executeBatch([create("still-here")])),
     ).resolves.toHaveLength(1);
@@ -321,7 +351,7 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
     /** With the import over, a change that names the Library waits for its close and goes on. */
     go.resolve();
     await expect(importing).resolves.toHaveLength(1);
-    expect(await all.settleClosing([second])).toBeNull();
+    expect(await all.inTheWay([second])).toBeNull();
     expect(besideLibrary("second")).toBeNull();
     await closing;
     await expect(all.open(second)).resolves.toEqual({ ok: true, path: second });
@@ -334,6 +364,73 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
         (await getDb()).select().from(saves).all(),
       ),
     ).toHaveLength(1);
+  });
+
+  it("refuses each change of the first window's Library that names one another window has, before the change runs", async () => {
+    const second = libraryAt("Second", "second");
+    const third = libraryAt("Third", "third");
+    const all = libraryWindows();
+    await all.open(second);
+    await all.open(third);
+    /** The third Library's window closes while an import is ending in it. */
+    const started = Promise.withResolvers<void>();
+    const go = Promise.withResolvers<void>();
+    const importing = inLibraryBeside("third", () =>
+      runLibraryTransfer(async () => {
+        started.resolve();
+        await go.promise;
+      }),
+    );
+    await started.promise;
+    windows.delete("third");
+    const closing = closed?.("third");
+
+    const change = guardLocationChanges(all.inTheWay);
+    const ran: Array<LocationChange> = [];
+    const attempt = (name: LocationChange, params: QueryParams) =>
+      change(name, params, async () => {
+        ran.push(name);
+        return "ran";
+      });
+    try {
+      for (const [name, params] of changesNaming(second)) {
+        await expect(attempt(name, params)).rejects.toThrow(
+          "This Library is open in another window. Close that window, then try again.",
+        );
+      }
+      for (const [name, params] of [
+        ...changesNaming(third),
+        switchingTo(third),
+      ]) {
+        await expect(attempt(name, params)).rejects.toThrow(
+          "This Library is still finishing an import. Try again when it is done.",
+        );
+      }
+      expect(ran).toEqual([]);
+
+      /** A switch to a Library a window shows goes on: it brings that window forward. */
+      await expect(attempt(...switchingTo(second))).resolves.toBe("ran");
+      /** A name is not a folder, and a new Library beside an open one is in nobody's way. */
+      expect(locationPaths("library.rename", { name: "Second" })).toEqual([]);
+      await expect(attempt("library.rename", { name: "Second" })).resolves.toBe(
+        "ran",
+      );
+      await expect(
+        attempt("library.createAt", { path: root, name: "Fourth" }),
+      ).resolves.toBe("ran");
+      expect(ran).toEqual([
+        "library.switchTo",
+        "library.rename",
+        "library.createAt",
+      ]);
+      expect(
+        new Set([...changesNaming(second).map(([name]) => name), ...ran]),
+      ).toEqual(new Set(LOCATION_CHANGES));
+    } finally {
+      go.resolve();
+      await importing;
+      await closing;
+    }
   });
 
   it("reopens the remembered windows, skipping a Library that is gone or in use elsewhere", async () => {

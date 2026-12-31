@@ -3,6 +3,7 @@ import {
   dismissLibrarySwitch,
   librarySwitchFailed,
 } from "@/features/library/state/library-switch";
+import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 
 function reportFailure(
@@ -17,11 +18,12 @@ function reportFailure(
   notify({ id, title, description: result.error ?? fallback });
 }
 
+/** A refusal the main process worded for the screen is shown without the channel it came through. */
 function reportError(id: string, title: string, error: Error): void {
   notify({
     id,
     title,
-    description: error.message || "Try again.",
+    description: errorCopy(error, error.message || "Try again."),
   });
 }
 

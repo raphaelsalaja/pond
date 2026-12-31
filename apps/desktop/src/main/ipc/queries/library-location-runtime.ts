@@ -9,6 +9,7 @@ import type {
 } from "../../../shared/library-switch-contracts";
 import { peekRect, ZOOM_MS } from "../../../shared/library-zoom";
 import type { LibraryArrival } from "../../../shared/library-zoom";
+import { userError } from "../../../shared/user-error";
 import {
   anyActiveMessages,
   hasActiveMessages,
@@ -60,9 +61,11 @@ import {
   stopLibraryBackgroundWork,
   watchLibraryFolder,
 } from "../../library-services";
+import { libraryWindows } from "../../library-windows";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { queueTrayRefresh } from "../../tray";
 import { getMainWindow, resolveShellHint } from "../../window";
+import { ensurePondSuffix } from "./library-location-paths";
 
 /** Bounds how long a cancelled sync or agent reply may take to settle before its Library closes. */
 const SETTLE_MS = 5000;
@@ -90,10 +93,7 @@ export async function resumeLibraryWork(): Promise<void> {
   await libraryWork.resume();
 }
 
-export {
-  serializeLocationChange,
-  waitForLibraryLocationChanges,
-} from "./location-change-queue";
+export { waitForLibraryLocationChanges } from "./location-change-queue";
 
 export async function librarySwitchTarget(
   root: string,
@@ -200,6 +200,15 @@ export async function downloadSwitchTarget(
 }
 
 /** Stops a switch still waiting on iCloud Drive; the open Library stays open. */
+/**
+ * Refuses a folder picked in a dialog that is the Library of another window, or lies inside
+ * it, before any work stops. A folder named in the call itself was checked on the way in.
+ */
+export async function refusePickedFolder(path: string): Promise<void> {
+  const refusal = await libraryWindows.inTheWay([path, ensurePondSuffix(path)]);
+  if (refusal) throw userError(refusal);
+}
+
 export function cancelLibrarySwitch(): void {
   cloudDownload?.abort();
 }

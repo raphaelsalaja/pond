@@ -1,10 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { closeLibraryBeside, openLibraryBeside } from "../database/lifecycle";
 import { besideLibrary } from "../db";
 import { readLibraryId, readOrCreateLibraryId } from "../lib/library-id";
-import { isSamePath, normalizeLibraryPath } from "../lib/path-identity";
+import {
+  isPathInside,
+  isSamePath,
+  normalizeLibraryPath,
+} from "../lib/path-identity";
 import {
   besideLibraryOfWindow,
   noteLibraryWindowFocused,
@@ -91,6 +95,8 @@ function present(window: LibraryWindow): void {
 }
 
 const UNOPENED = "Couldn't open that library.";
+const OPEN_IN_WINDOW =
+  "This Library is open in another window. Close that window, then try again.";
 const STILL_IMPORTING =
   "This Library is still finishing an import. Try again when it is done.";
 
@@ -100,12 +106,9 @@ interface ClosingLibrary {
   done: Promise<void>;
 }
 
-/** Whether `path` is the folder `root`, or a folder that holds it. */
-function holds(path: string, root: string): boolean {
-  if (path === "") return false;
-  if (isSamePath(path, root)) return true;
-  const within = relative(normalizeLibraryPath(path), root);
-  return within !== "" && !within.startsWith("..") && !isAbsolute(within);
+/** Whether `path` is the Library's folder, or lies inside it. */
+function touches(path: string, root: string): boolean {
+  return path !== "" && isPathInside(root, path, { includeSame: true });
 }
 
 /**
@@ -123,19 +126,41 @@ export function createLibraryWindows<Window extends LibraryWindow>(
   const closing = new Map<string, ClosingLibrary>();
 
   /**
-   * Settles the close of each Library still closing at, or inside, one of `paths`, before
-   * anything opens it again. A close that waits for an import can take minutes, so that
-   * one is not waited for: the answer is a message to show instead. Otherwise null.
+   * Settles the close of each Library still closing at one of `paths`, before anything
+   * opens it again. A close that waits for an import can take minutes, so that one is not
+   * waited for: the answer is a message to show instead. Otherwise null.
    */
   async function settleClosing(
     paths: ReadonlyArray<string>,
   ): Promise<string | null> {
     for (const [libraryId, pending] of closing) {
-      if (!paths.some((path) => holds(path, pending.root))) continue;
+      if (!paths.some((path) => touches(path, pending.root))) continue;
       if (libraryTransfersRunningIn(libraryId)) return STILL_IMPORTING;
       await pending.done;
     }
     return null;
+  }
+
+  /**
+   * Why a change of the first window's Library can't use one of these folders now, as a
+   * message to show, or null once nothing is in its way. A Library a second window shows
+   * stays that window's, unless `windows` is off: a switch brings that window forward
+   * instead. A Library still closing behind a window that has gone is settled first.
+   */
+  async function inTheWay(
+    paths: ReadonlyArray<string>,
+    { windows = true }: { windows?: boolean } = {},
+  ): Promise<string | null> {
+    if (windows) {
+      for (const [libraryId, window] of deps.windows) {
+        const library = besideLibrary(libraryId);
+        if (!library || window.isDestroyed()) continue;
+        if (paths.some((path) => touches(path, library.paths.libraryRoot))) {
+          return OPEN_IN_WINDOW;
+        }
+      }
+    }
+    return settleClosing(paths);
   }
 
   function shownPaths(): Array<string> {
@@ -432,6 +457,6 @@ export function createLibraryWindows<Window extends LibraryWindow>(
     bringForward,
     restore,
     closeIfFolderGone,
-    settleClosing,
+    inTheWay,
   };
 }
