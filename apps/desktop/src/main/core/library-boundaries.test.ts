@@ -275,7 +275,7 @@ describe.skipIf(!nativeAvailable())(
       const reached = await inOpenLibrary(async () => {
         /** The switch itself runs outside the Library that asked for it. */
         await outsideLibrary(switchLibrary);
-        return where();
+        return where({ sender: { id: 1 } });
       });
 
       expect(reached).toBe(next);

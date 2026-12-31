@@ -2,7 +2,7 @@ import { ipcMain } from "electron";
 import { agentStreamRequest } from "../../../shared/assistant";
 import type { AgentStreamRequest } from "../../../shared/assistant";
 import { IPC } from "../../../shared/constants";
-import { inShownLibrary } from "../../core/open-library";
+import { inSenderLibrary } from "../../core/window-library";
 import { labelWork } from "../../lib/main-thread-work";
 import { isTrustedSender } from "../helpers";
 
@@ -18,14 +18,15 @@ async function streamTurn(input: AgentStreamRequest): Promise<Response> {
 /** What a chat turn needs of the port it answers on. */
 type ChatPort = Pick<Electron.MessagePortMain, "postMessage" | "close">;
 
-/** Answers a chat turn in the Library the window shows, and stays in it until the turn ends. */
+/** Answers a chat turn in the Library its window shows, and stays in it until the turn ends. */
 export function answerChatTurn(
+  senderId: number,
   port: ChatPort,
   input: AgentStreamRequest,
   signal: AbortSignal,
   turn: StreamTurn = streamTurn,
 ): Promise<void> {
-  return inShownLibrary(() => reply(port, input, signal, turn));
+  return inSenderLibrary(senderId, () => reply(port, input, signal, turn));
 }
 
 export function registerAgentStream(): void {
@@ -51,7 +52,7 @@ export function registerAgentStream(): void {
       void stopAgentMessage(parsed.data.chatId, parsed.data.requestId);
     });
     void labelWork("chat", () =>
-      answerChatTurn(port, parsed.data, abort.signal),
+      answerChatTurn(event.sender.id, port, parsed.data, abort.signal),
     );
   });
 }

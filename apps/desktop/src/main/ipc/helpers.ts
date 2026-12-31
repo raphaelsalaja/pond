@@ -10,7 +10,7 @@ import { POND_PROTOCOL } from "../../shared/constants";
 import type { ReasonResult } from "../../shared/query-contracts-shared";
 import { isAuxiliaryKind, POSTER_KIND } from "../../shared/save-file-names";
 import type { SaveFileFailure } from "../../shared/saves-contracts-shared";
-import { inShownLibrary } from "../core/open-library";
+import { inSenderLibrary } from "../core/window-library";
 import { outsideLibrary } from "../database/guest";
 import { getDb } from "../db";
 import { labelWork } from "../lib/main-thread-work";
@@ -51,11 +51,21 @@ export function safeHandle<Args extends Array<unknown>, R>(
   });
 }
 
-/** Makes `handler` run in the Library the window shows, so a call still running when another opens stays where it started. */
-export function inWindowLibrary<Args extends Array<unknown>, R>(
-  handler: (...args: Args) => R | Promise<R>,
-): (...args: Args) => Promise<R> {
-  return (...args: Args) => inShownLibrary<R>(async () => handler(...args));
+/** What a call says of the window it came from. */
+interface WindowCall {
+  sender: { id: number };
+}
+
+/** Makes `handler` run in the Library the calling window shows, so a call still running when another opens stays where it started. */
+export function inWindowLibrary<
+  Call extends WindowCall,
+  Args extends Array<unknown>,
+  R,
+>(
+  handler: (event: Call, ...args: Args) => R | Promise<R>,
+): (event: Call, ...args: Args) => Promise<R> {
+  return (event, ...args) =>
+    inSenderLibrary<R>(event.sender.id, async () => handler(event, ...args));
 }
 
 /** `safeHandle` for a channel that reads or edits the Library. */
