@@ -509,6 +509,11 @@ export function reloadLibraryPrefs(): Promise<boolean> {
     if (isUnboundLibraryId(currentLibraryId()) || !hasReadableBundlePrefs()) {
       return false;
     }
+    if (visitedLibrary()) {
+      /** The cache and the listeners are the first window's Library's: this one's windows are told instead. */
+      broadcast(IPC.prefsChanged, (await fetchSettings()).prefs);
+      return false;
+    }
     const cached = settingsCache.peek();
     const next = await fetchSettings();
     if (isDeepStrictEqual(next, cached)) return false;

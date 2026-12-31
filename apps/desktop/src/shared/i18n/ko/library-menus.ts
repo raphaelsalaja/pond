@@ -378,6 +378,7 @@ export const libraryMenus = {
   viewPresetInventoryLabel: "목록형",
 
   workspaceShowInFileManagerLabel: "{fileManager}에서 보기",
+  workspaceOpenInNewWindowLabel: "새 창에서 열기",
   workspaceRemoveFromListLabel: "목록에서 제거",
   workspaceLibraryActionsLabel: "{name} 동작",
   workspaceCurrentLibraryLabel: "현재 라이브러리",

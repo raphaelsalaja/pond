@@ -7,6 +7,7 @@ import { disableMenuActionImages } from "./lib/menu-action-images";
 
 interface AppMenuDeps {
   focusedOrMain: () => BrowserWindow | null;
+  openLibraryInNewWindow: () => void;
   openLibraryWindow: () => Promise<void>;
   shortcuts: ShortcutPreferences;
 }

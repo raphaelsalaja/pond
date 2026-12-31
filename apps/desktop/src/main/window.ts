@@ -30,7 +30,15 @@ import { markStartup } from "./startup-timing";
 import { resolveTheme } from "./theme";
 import { ensureTray, isTrayVisible } from "./tray";
 
-import { mainWindowState } from "./window-state";
+import { inLibraryBeside } from "./core/open-library";
+import {
+  besideLibraryOfWindow,
+  focusedBesideLibrary,
+  forgetWindowLibrary,
+  noteLibraryWindowFocused,
+  showLibraryInWindow,
+} from "./lib/window-libraries";
+import { mainWindowState, secondWindows } from "./window-state";
 
 let closeToTrayEnabled = false;
 let isQuitting = false;
@@ -80,6 +88,11 @@ export function getMainWindow(): BrowserWindow | null {
 /** The menu bar icon setting can remove the tray after it was created. */
 export function hasTray(): boolean {
   return isTrayVisible();
+}
+
+/** Whether the app is on its way out, when a window that closes was not closed by the person. */
+export function isAppQuitting(): boolean {
+  return isQuitting;
 }
 
 export function beginQuit(): void {
@@ -146,7 +159,39 @@ export function createWindow(): Promise<BrowserWindow> {
   return openingLibraryWindow;
 }
 
-async function buildLibraryWindow(): Promise<BrowserWindow> {
+/**
+ * Opens a window on a Library that is open beside the first window's. The window is built
+ * inside that Library, so its theme, size and place are that Library's own. `onClosed` is
+ * told which Library the window showed last, for it may have switched to another.
+ */
+export function createSecondWindow(
+  libraryId: string,
+  events: SecondWindowEvents,
+): Promise<BrowserWindow> {
+  return inLibraryBeside(libraryId, () =>
+    buildLibraryWindow({ libraryId, ...events }),
+  );
+}
+
+interface SecondWindowEvents {
+  onClosed: (libraryId: string) => void;
+  onFocused: (libraryId: string) => void;
+}
+
+/** A second window opens a little down and right of the first, so neither hides the other. */
+const CASCADE_OFFSET = 28;
+
+function cascadedBounds(): { x: number; y: number } | null {
+  const first = mainWindowState.current;
+  if (!first || first.isDestroyed()) return null;
+  const { x, y } = first.getBounds();
+  const step = CASCADE_OFFSET * (secondWindows.size + 1);
+  return { x: x + step, y: y + step };
+}
+
+async function buildLibraryWindow(
+  second?: SecondWindowEvents & { libraryId: string },
+): Promise<BrowserWindow> {
   const isMac = process.platform === "darwin";
 
   const shellHint = await resolveShellHint();
@@ -170,8 +215,8 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
   const options: BrowserWindowConstructorOptions = {
     width: restored?.width ?? 1280,
     height: restored?.height ?? 800,
-    x: restored?.x,
-    y: restored?.y,
+    x: restored?.x ?? (second ? cascadedBounds()?.x : undefined),
+    y: restored?.y ?? (second ? cascadedBounds()?.y : undefined),
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
     show: false,
@@ -198,19 +243,44 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
 
   const win = new BrowserWindow(options);
   closedWindowMemory.opened();
-  markStartup("window-created");
-  mainWindowState.current = win;
+  const contentsId = win.webContents.id;
+  /** What a window's own events do runs in the Library it shows: Electron starts them in none. */
+  const inItsLibrary = <T>(run: () => Promise<T>): Promise<T> => {
+    const shown = besideLibraryOfWindow(contentsId);
+    return shown === undefined ? run() : inLibraryBeside(shown, run);
+  };
+  if (second) {
+    /** Marked before the page loads, so its first call already runs in its own Library. */
+    showLibraryInWindow(contentsId, second.libraryId);
+    secondWindows.set(second.libraryId, win);
+    win.once("closed", () => {
+      const shown = besideLibraryOfWindow(contentsId) ?? second.libraryId;
+      forgetWindowLibrary(contentsId);
+      if (secondWindows.get(shown) === win) secondWindows.delete(shown);
+      second.onClosed(shown);
+      if (!isQuitting) void settleDockAfterClose();
+    });
+  } else {
+    markStartup("window-created");
+    mainWindowState.current = win;
+    win.once(
+      "closed",
+      subscribePrefs(() => void syncShellChrome()),
+    );
+    win.once("closed", () => {
+      if (mainWindowState.current === win) mainWindowState.current = null;
+      if (!isQuitting) {
+        void settleDockAfterClose();
+        if (!mainWindowState.current) closedWindowMemory.closed();
+      }
+    });
+  }
   appliedMaterial.set(win, material);
-  win.once(
-    "closed",
-    subscribePrefs(() => void syncShellChrome()),
-  );
-  win.once("closed", () => {
-    if (mainWindowState.current === win) mainWindowState.current = null;
-    if (!isQuitting) {
-      void settleDockAfterClose();
-      if (!mainWindowState.current) closedWindowMemory.closed();
-    }
+  /** What belongs to the whole app acts on the Library whose window was focused last. */
+  win.on("focus", () => {
+    noteLibraryWindowFocused(contentsId);
+    const shown = besideLibraryOfWindow(contentsId);
+    if (shown !== undefined) second?.onFocused(shown);
   });
   win.on("show", () => {
     hiddenLibraryRelease.shown(win);
@@ -226,14 +296,24 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
     }
   });
   lockRendererZoom(win.webContents);
-  followInterfaceZoom(win.webContents, { getPrefs, subscribePrefs });
-  followTextSize(win.webContents, { getPrefs, subscribePrefs });
+  const windowPrefs = {
+    getPrefs: () => inItsLibrary(getPrefs),
+    subscribePrefs,
+  };
+  followInterfaceZoom(
+    win.webContents,
+    second ? windowPrefs : { getPrefs, subscribePrefs },
+  );
+  followTextSize(
+    win.webContents,
+    second ? windowPrefs : { getPrefs, subscribePrefs },
+  );
 
   hardenArchiveWebviews(win);
   attachEditableContextMenu(win.webContents);
 
   win.on("ready-to-show", () => {
-    markStartup("window-shown");
+    if (!second) markStartup("window-shown");
     win.show();
   });
 
@@ -248,8 +328,9 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
       if (!b) {
         return;
       }
-      void setPrefs({ window: { bounds: b } }).catch((cause: unknown) =>
-        log.warn("[pond] persist window bounds failed", cause),
+      void inItsLibrary(() => setPrefs({ window: { bounds: b } })).catch(
+        (cause: unknown) =>
+          log.warn("[pond] persist window bounds failed", cause),
       );
     }, 400);
   };
@@ -279,7 +360,8 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
   win.webContents.on("did-finish-load", () => {
     if (win.isDestroyed()) return;
     if (win.isFullScreen()) sendFullScreen();
-    const route = consumePendingDeepLink();
+    /** A link that arrived before any window was up is for the first window. */
+    const route = second ? null : consumePendingDeepLink();
     if (route) {
       win.webContents.send(IPC.nav, route);
     }
@@ -365,7 +447,7 @@ async function buildLibraryWindow(): Promise<BrowserWindow> {
     win.webContents.openDevTools({ mode: "detach" });
   }
 
-  void applyPreferredAppIcon(prefs?.window);
+  if (!second) void applyPreferredAppIcon(prefs?.window);
 
   if (!nativeThemeListenerAttached) {
     nativeThemeListenerAttached = true;
@@ -400,7 +482,34 @@ export async function handleActivate(): Promise<void> {
   await openLibraryWindow();
 }
 
-export function focusedOrMain(): BrowserWindow | null {
+/** The second window focused last, while the Library window focused last is still one of them. */
+function focusedSecondWindow(): BrowserWindow | null {
+  const libraryId = focusedBesideLibrary();
+  const win = libraryId === null ? undefined : secondWindows.get(libraryId);
+  return win && !win.isDestroyed() ? win : null;
+}
+
+function present(win: BrowserWindow): BrowserWindow {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  return win;
+}
+
+/** Brings forward the Library window a command from the menus is for: the one focused last. */
+export async function openCommandWindow(): Promise<void> {
+  const second = focusedSecondWindow();
+  if (second) present(second);
+  else await openLibraryWindow();
+}
+
+/** The Library window a command from the menus is for, brought forward. */
+export function commandWindow(): BrowserWindow | null {
+  const second = focusedSecondWindow();
+  return second ? present(second) : focusedOrMain();
+}
+
+function focusedOrMain(): BrowserWindow | null {
   const target = mainWindowState.current;
   if (!target || target.isDestroyed()) return null;
   if (target.isMinimized()) target.restore();
@@ -417,8 +526,8 @@ export async function summonMainWindow(): Promise<void> {
 }
 
 export async function runLibraryMenuAction(id: MenuActionId): Promise<void> {
-  await openLibraryWindow();
-  mainWindowState.current?.webContents.send(IPC.menuAction, {
+  await openCommandWindow();
+  commandWindow()?.webContents.send(IPC.menuAction, {
     id,
     source: "menu",
   });
@@ -429,12 +538,12 @@ export async function initTray(): Promise<void> {
     await ensureTray({
       onOpenLibrary: openLibraryWindow,
       onOpenSettings: async () => {
-        await openLibraryWindow();
-        mainWindowState.current?.webContents.send(IPC.nav, "/settings");
+        await openCommandWindow();
+        commandWindow()?.webContents.send(IPC.nav, "/settings");
       },
       onOpenDownloads: async () => {
-        await openLibraryWindow();
-        mainWindowState.current?.webContents.send(IPC.nav, "/downloads");
+        await openCommandWindow();
+        commandWindow()?.webContents.send(IPC.nav, "/downloads");
       },
       onMenuAction: runLibraryMenuAction,
     });

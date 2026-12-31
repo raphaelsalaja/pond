@@ -1,0 +1,290 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Transaction } from "@pond/schema/tx";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sandboxAppPaths } from "../app-paths";
+import {
+  besideLibrary,
+  closeDb,
+  closeLibraryBeside,
+  LibraryOpenBesideError,
+  openLibrary,
+  setLibraryHost,
+} from "../database/lifecycle";
+import {
+  besideLibraryOfWindow,
+  forgetWindowLibrary,
+  showLibraryInWindow,
+} from "../lib/window-libraries";
+import { invalidatePaths, resolvePaths } from "../paths";
+import { executeBatch } from "./executor";
+import { holderFile, holdLibrary } from "./library-holder";
+import { createLibraryWindows } from "./library-windows";
+import type { LibraryWindow } from "./library-windows";
+import { inLibraryBeside, inShownLibrary } from "./open-library";
+
+function nativeAvailable(): boolean {
+  try {
+    new Database(":memory:").close();
+    return true;
+  } catch (error) {
+    if (process.versions.electron) throw error;
+    return false;
+  }
+}
+
+function create(id: string): Transaction {
+  return {
+    kind: "create",
+    model: "save",
+    id,
+    data: {
+      id,
+      source: "local",
+      sourceId: id,
+      url: `pond:local/${id}`,
+      status: "complete",
+    },
+  };
+}
+
+/** A window as the app sees one, which records what was done to it. */
+function windowFor(contentsId: number) {
+  const done: Array<string> = [];
+  let destroyed = false;
+  const window: LibraryWindow = {
+    isDestroyed: () => destroyed,
+    isMinimized: () => false,
+    restore: () => done.push("restore"),
+    show: () => done.push("show"),
+    focus: () => done.push("focus"),
+    close: () => {
+      destroyed = true;
+      done.push("close");
+    },
+    webContents: { id: contentsId, reload: () => done.push("reload") },
+  };
+  return { window, done };
+}
+
+describe.skipIf(!nativeAvailable())("a second Library's window", () => {
+  let root = "";
+  let appData = "";
+  let nextContentsId = 0;
+  let opened: Array<{ libraryId: string; done: Array<string> }> = [];
+  let firstShown = 0;
+  let quitting = false;
+  let closed: ((libraryId: string) => Promise<void>) | null = null;
+  const windows = new Map<string, LibraryWindow>();
+
+  function libraryAt(name: string, id: string): string {
+    const folder = join(root, `${name}.pond`);
+    mkdirSync(join(folder, "items"), { recursive: true });
+    writeFileSync(join(folder, "metadata.json"), JSON.stringify({ id, name }));
+    return folder;
+  }
+
+  function libraryWindows() {
+    return createLibraryWindows({
+      appData: () => appData,
+      shownRoot: () => join(root, "Open.pond"),
+      windows,
+      openWindow: async (libraryId, onClosed) => {
+        nextContentsId += 1;
+        const { window, done } = windowFor(nextContentsId);
+        showLibraryInWindow(nextContentsId, libraryId);
+        windows.set(libraryId, window);
+        opened.push({ libraryId, done });
+        closed = onClosed;
+        return window;
+      },
+      showFirstWindow: () => {
+        firstShown += 1;
+      },
+      download: async () => {},
+      scan: async () => {},
+      closePreviews: () => {},
+      quitting: () => quitting,
+      warn: () => {},
+    });
+  }
+
+  function remembered(): Array<string> {
+    const file = join(appData, "library-windows.json");
+    if (!existsSync(file)) return [];
+    const stored: { paths: Array<string> } = JSON.parse(
+      readFileSync(file, "utf8"),
+    );
+    return stored.paths;
+  }
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "pond-windows-"));
+    vi.stubEnv("POND_SANDBOX", root);
+    appData = sandboxAppPaths(root).userData;
+    invalidatePaths();
+    resolvePaths(join(root, "Open.pond"), appData);
+    setLibraryHost("app");
+    await openLibrary();
+    nextContentsId = 0;
+    opened = [];
+    firstShown = 0;
+    quitting = false;
+    windows.clear();
+  });
+  afterEach(async () => {
+    for (let id = 1; id <= nextContentsId; id += 1) forgetWindowLibrary(id);
+    await Promise.all(
+      ["second", "third", "taken"].map((id) => closeLibraryBeside(id)),
+    );
+    closeDb();
+    setLibraryHost("agent");
+    invalidatePaths();
+    vi.unstubAllEnvs();
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch (error) {
+      /** Pond keeps `global.db` open until the process ends, and Windows can't delete an open file. */
+      if (process.platform !== "win32") throw error;
+    }
+  });
+
+  it("opens one window for a Library asked for twice at once, then brings it forward", async () => {
+    const second = libraryAt("Second", "second");
+    const all = libraryWindows();
+
+    const results = await Promise.all([all.open(second), all.open(second)]);
+
+    expect(results).toEqual([
+      { ok: true, path: second },
+      { ok: true, path: second },
+    ]);
+    expect(opened.map((window) => window.libraryId)).toEqual(["second"]);
+    expect(besideLibrary("second")?.lost()).toBe(false);
+
+    expect(await all.open(second)).toEqual({ ok: true, path: second });
+    expect(opened).toHaveLength(1);
+    expect(opened[0]?.done).toEqual(["show", "focus"]);
+    expect(remembered()).toEqual([second]);
+  });
+
+  it("brings the first window forward for the Library it shows, and never opens that one twice", async () => {
+    const all = libraryWindows();
+
+    expect(await all.open(join(root, "Open.pond"))).toMatchObject({ ok: true });
+
+    expect(firstShown).toBe(1);
+    expect(opened).toEqual([]);
+  });
+
+  it("refuses to show in the first window a Library a second window has open", async () => {
+    const second = libraryAt("Second", "second");
+    const all = libraryWindows();
+    await all.open(second);
+
+    expect(all.bringForward(second)).toBe(true);
+    expect(opened[0]?.done).toEqual(["show", "focus"]);
+
+    /** Past that check, two indexes on one Library would each undo the other's writes. */
+    closeDb();
+    invalidatePaths();
+    resolvePaths(second, appData);
+    await expect(openLibrary()).rejects.toBeInstanceOf(LibraryOpenBesideError);
+    expect(besideLibrary("second")?.lost()).toBe(false);
+  });
+
+  it("switches the Library a second window shows and leaves the first window's alone", async () => {
+    const second = libraryAt("Second", "second");
+    const third = libraryAt("Third", "third");
+    const all = libraryWindows();
+    await all.open(second);
+    await inShownLibrary(() => executeBatch([create("in-first")]));
+    await inLibraryBeside("second", () => executeBatch([create("in-second")]));
+
+    expect(await all.switchWindow(1, third)).toEqual({ ok: true, path: third });
+
+    expect(besideLibraryOfWindow(1)).toBe("third");
+    expect(opened[0]?.done).toEqual(["reload"]);
+    expect([...windows.keys()]).toEqual(["third"]);
+    expect(remembered()).toEqual([third]);
+    expect(await inShownLibrary(async () => resolvePaths().libraryRoot)).toBe(
+      join(root, "Open.pond"),
+    );
+    expect(besideLibrary("second")).toBeNull();
+
+    /** The Library the first window shows comes forward instead of opening twice. */
+    expect(await all.switchWindow(1, join(root, "Open.pond"))).toEqual({
+      ok: false,
+      reason: "cancelled",
+    });
+    expect(firstShown).toBe(1);
+    expect(besideLibraryOfWindow(1)).toBe("third");
+  });
+
+  it("closes a window's Library once the window closes, and keeps it for the next launch only when quitting", async () => {
+    const second = libraryAt("Second", "second");
+    const third = libraryAt("Third", "third");
+    const all = libraryWindows();
+    await all.open(second);
+    await all.open(third);
+    expect(remembered()).toEqual([second, third]);
+
+    /** Asked for just before the window closed, the edit is still written. */
+    const edit = inLibraryBeside("third", () => executeBatch([create("last")]));
+    windows.delete("third");
+    await closed?.("third");
+    await expect(edit).resolves.toHaveLength(1);
+    expect(remembered()).toEqual([second]);
+    expect(besideLibrary("third")).toBeNull();
+
+    quitting = true;
+    windows.delete("second");
+    await closed?.("second");
+    expect(remembered()).toEqual([second]);
+    expect(besideLibrary("second")).toBeNull();
+  });
+
+  it("reopens the remembered windows, skipping a Library that is gone or in use elsewhere", async () => {
+    const second = libraryAt("Second", "second");
+    const taken = libraryAt("Taken", "taken");
+    const gone = join(root, "Gone.pond");
+    writeFileSync(
+      join(appData, "library-windows.json"),
+      JSON.stringify({ paths: [gone, taken, second] }),
+    );
+    const elsewhere = await holdLibrary(
+      holderFile({ indexesDir: join(appData, "indexes"), libraryId: "taken" }),
+      "server",
+    );
+    if (!elsewhere.held) throw new Error("The Library was already held.");
+    try {
+      await libraryWindows().restore();
+
+      expect(opened.map((window) => window.libraryId)).toEqual(["second"]);
+      expect(besideLibrary("taken")).toBeNull();
+      expect(remembered()).toEqual([second]);
+    } finally {
+      elsewhere.release();
+    }
+  });
+
+  it("closes the window of a Library whose folder is gone", async () => {
+    const second = libraryAt("Second", "second");
+    const all = libraryWindows();
+    await all.open(second);
+
+    expect(all.closeIfFolderGone("second")).toBe(false);
+    rmSync(second, { recursive: true, force: true });
+    expect(all.closeIfFolderGone("second")).toBe(true);
+    expect(opened[0]?.done).toEqual(["close"]);
+  });
+});

@@ -18,7 +18,7 @@ import { ulid } from "ulid";
 import { IPC } from "../../shared/constants";
 import { isLockedNote, withoutNoteText } from "../../shared/locked-note";
 import { guestLibrary, visitedLibrary } from "../database/guest";
-import { getDb, setWriteScope } from "../db";
+import { besideLibrary, getDb, setWriteScope } from "../db";
 import type { Db } from "../db";
 import { toWireSyncAction } from "../ipc/wire";
 import { broadcast } from "../lib/broadcast";
@@ -132,7 +132,22 @@ function canPersistBeforeMaterialization(patch: Partial<NewSave>): boolean {
   return Object.keys(materializedFields).length === 0;
 }
 
-const mutationQueue = createMutationQueue();
+const shownQueue = createMutationQueue();
+/**
+ * A Library a second window has open writes through a queue of its own. A switch in the
+ * first window suspends that window's writes, and must not refuse an edit in the other.
+ */
+const besideQueues = new Map<string, ReturnType<typeof createMutationQueue>>();
+
+function mutationQueue(): ReturnType<typeof createMutationQueue> {
+  const visited = visitedLibrary();
+  if (!visited || !besideLibrary(visited.library.id)) return shownQueue;
+  const known = besideQueues.get(visited.library.id);
+  if (known) return known;
+  const queue = createMutationQueue();
+  besideQueues.set(visited.library.id, queue);
+  return queue;
+}
 const blockedLibraries = new Map<string, Error>();
 
 export interface TrashIngestChange {
@@ -173,7 +188,7 @@ function trashIngestChange(
 }
 
 export function withMutationScope<T>(operation: () => Promise<T>): Promise<T> {
-  return mutationQueue.run(async () => {
+  return mutationQueue().run(async () => {
     const blocked = blockedLibraries.get(libraryRoot());
     if (blocked) throw blocked;
     return operation();
@@ -183,14 +198,14 @@ export function withMutationScope<T>(operation: () => Promise<T>): Promise<T> {
 setWriteScope((run) => withMutationScope(run));
 
 export function mutationsSettled(): Promise<void> {
-  return mutationQueue.idle();
+  return mutationQueue().idle();
 }
 export async function suspendMutations(): Promise<void> {
-  await mutationQueue.suspend();
+  await shownQueue.suspend();
 }
 
 export function resumeMutations(): void {
-  mutationQueue.resume();
+  shownQueue.resume();
 }
 
 export async function executeTransaction(

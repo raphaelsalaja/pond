@@ -20,7 +20,10 @@ import { selectAllInTextField } from "./select-all";
 import type { AppMenuContext } from "./types";
 
 export interface AppMenuRuntimeDeps {
+  /** The Library window a command is for, brought forward: the one focused last. */
   focusedOrMain: () => BrowserWindow | null;
+  /** Asks for a Library and opens it in a window of its own. */
+  openLibraryInNewWindow: () => void;
   /** Resolves after a recreated Library window finishes loading, so callers can send it IPC. */
   openLibraryWindow: () => Promise<void>;
   shortcuts: ShortcutPreferences;
@@ -90,6 +93,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
     openExternalUrl: (url: string) => () => {
       void shell.openExternal(url);
     },
+    openLibraryInNewWindow: deps.openLibraryInNewWindow,
     openLibraryWindow: () => void deps.openLibraryWindow(),
     openRecent: (id: string) => async () => {
       await deps.openLibraryWindow();

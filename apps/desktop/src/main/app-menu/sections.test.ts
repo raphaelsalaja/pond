@@ -49,6 +49,7 @@ function createContext({
     isPackaged,
     navTo: () => noOp,
     openExternalUrl: () => noOp,
+    openLibraryInNewWindow: noOp,
     openLibraryWindow: noOp,
     openRecent: () => noOp,
     rescanLibrary: noOp,

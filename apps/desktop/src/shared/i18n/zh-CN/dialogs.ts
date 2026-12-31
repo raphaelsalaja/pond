@@ -109,6 +109,8 @@ export const dialogs = {
     "仍然找不到它。连接它所在的磁盘后再试，或者找到它的新位置。",
   newLibraryFailedDetail: "无法创建新资源库。请改为查找现有的资源库。",
 
+  libraryWindowClosedMessage: "{name} 已关闭",
+  libraryWindowClosedDetail: "其文件夹已不在 {path}。",
   missingLibraryWindowCaption: "找不到资源库",
   remoteLibraryWindowTitle: "远程资源库",
   quickCaptureWindowTitle: "快速采集",

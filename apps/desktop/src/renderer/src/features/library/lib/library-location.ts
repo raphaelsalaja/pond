@@ -82,6 +82,25 @@ export async function switchLibrary(path: string): Promise<void> {
   }
 }
 
+/** Opens a Library in a window of its own and leaves this window's Library as it is. */
+export async function openLibraryInNewWindow(path: string): Promise<void> {
+  try {
+    const result = await window.pond.query("library.openInNewWindow", { path });
+    reportFailure(
+      result,
+      "open-library-window",
+      "Couldn't open library",
+      "Pick a .pond library.",
+    );
+  } catch (error) {
+    reportError(
+      "open-library-window",
+      "Couldn't open library",
+      error instanceof Error ? error : new Error("Try again."),
+    );
+  }
+}
+
 /** Stops a switch that is waiting on iCloud Drive and keeps the open Library. */
 export async function cancelLibrarySwitch(): Promise<void> {
   dismissLibrarySwitch();

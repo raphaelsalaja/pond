@@ -719,7 +719,7 @@ describe.skipIf(!nativeAvailable())(
         expect(beside.lost()).toBe(false);
         expect(resolvePaths().libraryId).not.toBe(closed.id);
       } finally {
-        closeLibraryBeside(closed.id);
+        await closeLibraryBeside(closed.id);
       }
     });
 

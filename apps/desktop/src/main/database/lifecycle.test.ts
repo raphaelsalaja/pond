@@ -15,7 +15,12 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sandboxAppPaths } from "../app-paths";
 import { prepareBatchJournal } from "../core/batch-journal";
-import { executeBatch, registerSyncActionListener } from "../core/executor";
+import {
+  executeBatch,
+  registerSyncActionListener,
+  resumeMutations,
+  suspendMutations,
+} from "../core/executor";
 import { withFileLock } from "../core/file-lock";
 import {
   holderFile,
@@ -141,7 +146,10 @@ async function onlyOneLibrary() {
   return getDb();
 }
 
-function savedIn(db: Awaited<ReturnType<typeof getDb>>): Array<string> {
+function savedIn(
+  db: Awaited<ReturnType<typeof getDb>> | undefined,
+): Array<string> {
+  if (!db) return [];
   return db
     .select({ id: saves.id })
     .from(saves)
@@ -182,8 +190,8 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     invalidatePaths();
     resolvePaths(join(root, "Open.pond"), appData);
   });
-  afterEach(() => {
-    closeLibraryBeside("second-library");
+  afterEach(async () => {
+    await closeLibraryBeside("second-library");
     closeDb();
     setLibraryHost("agent");
     invalidatePaths();
@@ -313,7 +321,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       return executeBatch([create("too-late")]);
     });
 
-    closeLibraryBeside("second-library");
+    await closeLibraryBeside("second-library");
     closed.resolve();
 
     await expect(late).rejects.toThrow();
@@ -341,7 +349,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(await openLibraryBeside(paths)).toBeNull();
     expect(besideLibrary("second-library")?.db).toBe(second?.db);
 
-    closeLibraryBeside(shown.paths.libraryId);
+    await closeLibraryBeside(shown.paths.libraryId);
     expect((await openLibrary()).db.$raw.open).toBe(true);
   });
 
@@ -506,7 +514,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       const add = inWindowLibrary((_event, id: string) =>
         executeBatch([create(id)]),
       );
-      closeLibraryBeside("second-library");
+      await closeLibraryBeside("second-library");
 
       await expect(add({ sender: { id: 7 } }, "astray")).rejects.toThrow(
         "isn't open",
@@ -619,11 +627,76 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
         path: join(second.paths.savesDir, "01SAMEID.info", "note.txt"),
       });
 
-      closeLibraryBeside("second-library");
+      await closeLibraryBeside("second-library");
       expect(await readNote(`01sameid.${key}`)).toBe(404);
       expect(await readNote("01sameid.unknown")).toBe(404);
     } finally {
       forgetWindowLibrary(7);
+    }
+  });
+
+  it("shares one open between two requests for the same Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const paths = secondLibrary();
+
+    const [first, again] = await Promise.all([
+      openLibraryBeside(paths),
+      openLibraryBeside(paths),
+    ]);
+
+    /** Opened twice, the second would take the hold from the first and leave it refusing writes. */
+    expect(first?.db).toBeDefined();
+    expect(again?.db).toBe(first?.db);
+    expect(first?.lost()).toBe(false);
+    await inLibraryBeside("second-library", () =>
+      executeBatch([create("after-both")]),
+    );
+    expect(savedIn(besideLibrary("second-library")?.db)).toEqual([
+      "after-both",
+    ]);
+  });
+
+  it("waits for a write in flight before a Library open beside closes", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const paths = secondLibrary();
+    await openLibraryBeside(paths);
+    const order: Array<string> = [];
+    const closing = Promise.withResolvers<void>();
+
+    /** A write to the Library's files holds this lock for as long as it takes. */
+    await withFileLock(writeLockFile(paths), async () => {
+      void closeLibraryBeside("second-library").then(() => {
+        order.push("closed");
+        closing.resolve();
+      });
+      await openLibrary();
+      order.push("written");
+    });
+    await closing.promise;
+
+    expect(order).toEqual(["written", "closed"]);
+    expect(besideLibrary("second-library")).toBeNull();
+  });
+
+  it("keeps a second window's edits going while the first window switches Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    await suspendMutations();
+    try {
+      await expect(
+        inShownLibrary(() => executeBatch([create("in-first")])),
+      ).rejects.toThrow("changing");
+      await inLibraryBeside("second-library", () =>
+        executeBatch([create("meanwhile")]),
+      );
+      expect(savedIn(besideLibrary("second-library")?.db)).toEqual([
+        "meanwhile",
+      ]);
+    } finally {
+      resumeMutations();
     }
   });
 
@@ -648,7 +721,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       ).toBe("second-library");
 
       noteLibraryWindowFocused(7);
-      closeLibraryBeside("second-library");
+      await closeLibraryBeside("second-library");
       expect(await acting()).toBe(shown.paths.libraryId);
       await expect(
         inLibraryOf(openedFor, async () => resolvePaths().libraryId),

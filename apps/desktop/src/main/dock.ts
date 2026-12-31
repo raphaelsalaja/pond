@@ -2,7 +2,7 @@ import { app } from "electron";
 import { getPrefs } from "./core/prefs";
 import { openPreviewWindowCount } from "./core/preview-windows";
 import { shouldShowDock } from "./lifecycle";
-import { mainWindowState } from "./window-state";
+import { mainWindowState, secondWindows } from "./window-state";
 
 /** `dock.show()` hands focus to the Dock and back even when the icon is already there. */
 export async function showDock(): Promise<void> {
@@ -21,7 +21,8 @@ export async function settleDockAfterClose(): Promise<void> {
     library !== null &&
     !library.isDestroyed() &&
     (library.isVisible() || library.isMinimized());
-  const openWindows = openPreviewWindowCount() + (libraryOpen ? 1 : 0);
+  const openWindows =
+    openPreviewWindowCount() + secondWindows.size + (libraryOpen ? 1 : 0);
   if (shouldShowDock({ visibility: system.dockVisibility, openWindows })) {
     return;
   }

@@ -24,6 +24,8 @@ export interface AppMenuContext {
   isPackaged: boolean;
   navTo: (path: string) => () => void;
   openExternalUrl: (url: string) => () => void;
+  /** Asks for a Library and opens it in a window of its own, beside the one on screen. */
+  openLibraryInNewWindow: () => void;
   openLibraryWindow: () => void;
   openRecent: (id: string) => () => void;
   rescanLibrary: () => void;

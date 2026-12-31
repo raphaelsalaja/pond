@@ -144,6 +144,14 @@ export function unplacedLibraryReads(): Array<{ site: string; count: number }> {
   return [...unplacedReads].map(([site, count]) => ({ site, count }));
 }
 
+/** The first window was asked to show a Library a second window already has open. */
+export class LibraryOpenBesideError extends Error {
+  constructor() {
+    super("This Library is open in another window.");
+    this.name = "LibraryOpenBesideError";
+  }
+}
+
 /** How long the app waits for an agent's edit on the Library it is opening, before taking the Library anyway. */
 const HOLDER_WAIT_MS = 15_000;
 
@@ -397,6 +405,13 @@ async function openPondDb(): Promise<Db> {
   });
 
   const paths = resolvePaths();
+  if (
+    openLibraries.has(paths.libraryId) ||
+    openingBeside.has(paths.libraryId)
+  ) {
+    /** Two indexes on one Library would each undo the other's writes. Its own window is brought forward instead. */
+    throw new LibraryOpenBesideError();
+  }
   log.info("[pond db] opening pond index", paths.indexDb);
 
   const keeps = host !== "agent";
@@ -561,25 +576,53 @@ function beside(entry: OpenLibraryEntry): BesideLibrary {
   };
 }
 
+/** The Libraries being opened beside the one shown, so two requests for one share a single open. */
+const openingBeside = new Map<string, Promise<BesideLibrary | null>>();
+
 /**
  * Opens a Library beside the one the window shows, and keeps it: this process holds it and
  * has its index open until `closeLibraryBeside`. The Library shown stays as it is, and so
  * does everything that works on it. None of the opened Library's background work starts.
- * Answers null for a Library this process already has open.
+ * Two calls for the same Library share one open. Answers null for a Library this process
+ * already has open or is opening as the one shown, and, with `take` off, for one another
+ * process holds: at launch a Library in use elsewhere is skipped, never taken or waited for.
  */
-export async function openLibraryBeside(
+export function openLibraryBeside(
   paths: PondPaths,
+  { take = true }: { take?: boolean } = {},
 ): Promise<BesideLibrary | null> {
+  const opening = openingBeside.get(paths.libraryId);
+  if (opening) return opening;
+  const opened = openBeside(paths, take).finally(() => {
+    openingBeside.delete(paths.libraryId);
+  });
+  openingBeside.set(paths.libraryId, opened);
+  return opened;
+}
+
+function isOpenHere(paths: PondPaths): boolean {
   const sameFolder = [...openLibraries.values()].some(
     (entry) => entry.paths.libraryRoot === paths.libraryRoot,
   );
-  if (sameFolder || openLibraries.has(paths.libraryId)) return null;
+  /** The Library the window shows may still be opening: its paths are set before its index is. */
+  const opening =
+    pondDbInflight !== null &&
+    guestLibrary.exit(() => resolvePaths()).libraryRoot === paths.libraryRoot;
+  return sameFolder || opening || openLibraries.has(paths.libraryId);
+}
+
+async function openBeside(
+  paths: PondPaths,
+  take: boolean,
+): Promise<BesideLibrary | null> {
+  if (isOpenHere(paths)) return null;
   log.info("[pond db] opening a Library beside the one shown", paths.indexDb);
-  const hold = await holdLibrary(holderFile(paths), host, {
-    waitMs: holderWaitMs,
-    force: true,
-  });
-  if (!hold.held) throw new Error("The Library couldn't be held.");
+  const hold = await holdLibrary(
+    holderFile(paths),
+    host,
+    take ? { waitMs: holderWaitMs, force: true } : {},
+  );
+  if (!hold.held) return null;
   let opened: OpenedIndex;
   try {
     opened = await openLibraryIndex(paths, {
@@ -589,8 +632,8 @@ export async function openLibraryBeside(
     hold.release();
     throw error;
   }
-  if (openLibraries.has(paths.libraryId)) {
-    /** The same Library opened here while this one waited for its holder. */
+  if (isOpenHere(paths)) {
+    /** The same Library opened in the first window while this one waited for its holder. */
     opened.db.$raw.close();
     hold.release();
     return null;
@@ -607,10 +650,18 @@ export function besideLibrary(libraryId: string): BesideLibrary | null {
   return entry && entry !== primary ? beside(entry) : null;
 }
 
-/** Closes a Library open beside the one the window shows, once its writes have finished. */
-export function closeLibraryBeside(libraryId: string): void {
+/**
+ * Closes a Library open beside the one the window shows. A write in flight there holds the
+ * Library's write lock, so the close waits for that lock and never cuts a write off halfway.
+ */
+export async function closeLibraryBeside(libraryId: string): Promise<void> {
   const entry = openLibraries.get(libraryId);
-  if (entry && entry !== primary) close(entry);
+  if (!entry || entry === primary) return;
+  const closed = await withFileLock(writeLockFile(entry.paths), async () =>
+    close(entry),
+  );
+  /** A lock nobody lets go of must not keep the Library open for good. */
+  if (!closed.locked && openLibraries.get(libraryId) === entry) close(entry);
 }
 
 function ensureLibraryMetadata(): void {

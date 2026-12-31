@@ -523,6 +523,18 @@ export function closePreviewWindows(): void {
 }
 
 /** Opens a preview window on a Save of the Library the calling window shows. */
+/** Closes the previews opened from a second window, whose Library closes with it. */
+export function closePreviewWindowsOf(libraryId: string): void {
+  for (const [id, entry] of entries) {
+    if (entry.window.isDestroyed()) continue;
+    if (besideLibraryOfWindow(entry.window.webContents.id) !== libraryId) {
+      continue;
+    }
+    entry.window.close();
+    entries.delete(id);
+  }
+}
+
 export const openPreviewWindow = inWindowLibrary(createPreviewWindow);
 
 export function registerPreviewWindowHandlers(bus: IpcMain): void {

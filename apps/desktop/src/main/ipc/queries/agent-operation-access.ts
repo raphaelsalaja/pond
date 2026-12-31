@@ -190,6 +190,7 @@ export const queryOperationAccess = {
   "library.recent.pickIcon": "hidden",
   "library.recent.removeIcon": "hidden",
   "library.recent.reveal": "hidden",
+  "library.openInNewWindow": "hidden",
   "library.recent.remove": "hidden",
   "library.rename": "hidden",
   "library.rescan": "review",

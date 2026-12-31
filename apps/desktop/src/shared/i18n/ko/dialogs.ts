@@ -114,6 +114,8 @@ export const dialogs = {
   newLibraryFailedDetail:
     "새 라이브러리를 만들 수 없습니다. 대신 기존 라이브러리를 찾아 열어 보세요.",
 
+  libraryWindowClosedMessage: "{name} 창이 닫혔습니다",
+  libraryWindowClosedDetail: "폴더가 더 이상 {path}에 없습니다.",
   missingLibraryWindowCaption: "라이브러리를 찾을 수 없음",
   remoteLibraryWindowTitle: "원격 라이브러리",
   quickCaptureWindowTitle: "빠른 캡처",
