@@ -23,16 +23,23 @@ import {
   readHolder,
   writeLockFile,
 } from "../core/library-holder";
-import { inOpenLibrary, inShownLibrary } from "../core/open-library";
+import {
+  inLibraryBeside,
+  inOpenLibrary,
+  inShownLibrary,
+} from "../core/open-library";
 import { inWindowLibrary } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary, outsideLibrary } from "./guest";
 import {
+  besideLibrary,
   closeDb,
+  closeLibraryBeside,
   getDb,
   openLibrary,
+  openLibraryBeside,
   openLibraryIndex,
   releaseHeldLibrary,
   retakeLostLibrary,
@@ -116,6 +123,14 @@ async function onlyOneLibrary() {
   return getDb();
 }
 
+function savedIn(db: Awaited<ReturnType<typeof getDb>>): Array<string> {
+  return db
+    .select({ id: saves.id })
+    .from(saves)
+    .all()
+    .map((row) => row.id);
+}
+
 describe.skipIf(!nativeAvailable())("opening a Library", () => {
   let root = "";
   let appData = "";
@@ -127,6 +142,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     resolvePaths(join(root, "Open.pond"), appData);
   });
   afterEach(() => {
+    closeLibraryBeside("second-library");
     closeDb();
     setLibraryHost("agent");
     invalidatePaths();
@@ -178,6 +194,151 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     } finally {
       db.$raw.close();
     }
+  });
+
+  it("keeps a Library open beside the one shown, with each edit in its own", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const heard: Array<string> = [];
+    const stop = registerSyncActionListener((action) => {
+      heard.push(action.modelId);
+    });
+    const told: Array<string> = [];
+    try {
+      const second = await openLibraryBeside(secondLibrary());
+      if (!second) throw new Error("The second Library did not open.");
+
+      await inShownLibrary(() => executeBatch([create("in-shown")]));
+      await inLibraryBeside(
+        "second-library",
+        () => executeBatch([create("in-second")]),
+        (action) => {
+          told.push(action.modelId);
+        },
+      );
+
+      expect(savedIn(shown.db)).toEqual(["in-shown"]);
+      expect(savedIn(second.db)).toEqual(["in-second"]);
+      expect(existsSync(join(second.paths.savesDir, "in-second.info"))).toBe(
+        true,
+      );
+      expect(existsSync(join(shown.paths.savesDir, "in-second.info"))).toBe(
+        false,
+      );
+      /** The Library shown runs its Rules and workers from these; they hear only their own. */
+      expect(heard).toEqual(["in-shown"]);
+      expect(told).toEqual(["in-second"]);
+      for (const paths of [shown.paths, second.paths]) {
+        expect(readHolder(holderFile(paths))).toMatchObject({
+          pid: process.pid,
+          host: "app",
+        });
+      }
+      expect(await openLibrary()).toBe(shown);
+      expect(shownLibrary()).toBe(shown);
+    } finally {
+      stop();
+    }
+  });
+
+  it("leaves a Library open beside as it is when the one shown closes", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+
+    closeDb();
+
+    expect(readHolder(holderFile(shown.paths))).toBeNull();
+    expect(readHolder(holderFile(second.paths))).toMatchObject({
+      pid: process.pid,
+      host: "app",
+    });
+    expect(second.lost()).toBe(false);
+    await inLibraryBeside("second-library", () =>
+      executeBatch([create("after-the-switch")]),
+    );
+    expect(savedIn(second.db)).toEqual(["after-the-switch"]);
+  });
+
+  it("closes a Library open beside and leaves the one shown", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    const closed = Promise.withResolvers<void>();
+    const late = inLibraryBeside("second-library", async () => {
+      await closed.promise;
+      return executeBatch([create("too-late")]);
+    });
+
+    closeLibraryBeside("second-library");
+    closed.resolve();
+
+    await expect(late).rejects.toThrow();
+    expect(second.db.$raw.open).toBe(false);
+    expect(second.lost()).toBe(true);
+    expect(readHolder(holderFile(second.paths))).toBeNull();
+    expect(besideLibrary("second-library")).toBeNull();
+    await expect(
+      inLibraryBeside("second-library", () => getDb()),
+    ).rejects.toThrow("isn't open");
+    expect(readHolder(holderFile(shown.paths))).toMatchObject({ host: "app" });
+    await inShownLibrary(() => executeBatch([create("still-shown")]));
+    expect(savedIn(shown.db)).toEqual(["still-shown"]);
+    expect(existsSync(join(shown.paths.savesDir, "too-late.info"))).toBe(false);
+  });
+
+  it("opens no Library twice, and never treats the one shown as open beside", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    expect(await openLibraryBeside(shown.paths)).toBeNull();
+    expect(besideLibrary(shown.paths.libraryId)).toBeNull();
+
+    const paths = secondLibrary();
+    const second = await openLibraryBeside(paths);
+    expect(await openLibraryBeside(paths)).toBeNull();
+    expect(besideLibrary("second-library")?.db).toBe(second?.db);
+
+    closeLibraryBeside(shown.paths.libraryId);
+    expect((await openLibrary()).db.$raw.open).toBe(true);
+  });
+
+  it("takes back a Library open beside when the host that took it closes it", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    const file = holderFile(second.paths);
+
+    const server = await holdLibrary(file, "server", { force: true });
+    if (!server.held) throw new Error("The server could not take the Library.");
+    expect(second.lost()).toBe(true);
+    expect(await retakeLostLibrary("second-library")).toBe("elsewhere");
+    await expect(
+      inLibraryBeside("second-library", () =>
+        executeBatch([create("while-taken")]),
+      ),
+    ).rejects.toThrow();
+    server.release();
+
+    expect(await retakeLostLibrary("second-library")).toBe("retaken");
+    expect(second.lost()).toBe(false);
+    expect(await retakeLostLibrary()).toBe("held");
+    await inLibraryBeside("second-library", () =>
+      executeBatch([create("taken-back")]),
+    );
+    expect(savedIn(second.db)).toEqual(["taken-back"]);
+  });
+
+  it("lets go of every Library it keeps when the app quits", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    releaseHeldLibrary();
+    expect(existsSync(holderFile(shown.paths))).toBe(false);
+    expect(existsSync(holderFile(second.paths))).toBe(false);
   });
 
   it("answers the open Library's paths and index together, and a visited Library's inside a visit", async () => {

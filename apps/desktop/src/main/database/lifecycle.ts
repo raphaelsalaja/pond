@@ -156,7 +156,8 @@ let takenWriteWaitMs = TAKEN_WRITE_WAIT_MS;
 const RETAKE_MS = 2000;
 
 let retakeTimer: NodeJS.Timeout | undefined;
-let retaking = false;
+/** The Libraries being taken back now, so two checks never take the same one twice. */
+const retaking = new Set<OpenLibraryEntry>();
 
 /**
  * The app's window and `Pond --server` keep the Library they open, so every other
@@ -191,10 +192,12 @@ export function releaseHeldLibrary(): void {
 }
 
 async function retakeQuietly(): Promise<void> {
-  try {
-    await retakeLostLibrary();
-  } catch (error) {
-    log.warn("[pond db] taking the Library back failed", error);
+  for (const entry of openLibraries.values()) {
+    try {
+      await retake(entry);
+    } catch (error) {
+      log.warn("[pond db] taking the Library back failed", error);
+    }
   }
 }
 
@@ -221,18 +224,27 @@ function watchKeptLibraries(): void {
  * would say nobody has the Library, and an agent would edit it under this process.
  * Answers `elsewhere` while the other host still holds it.
  */
-export async function retakeLostLibrary(): Promise<
-  "held" | "elsewhere" | "retaken"
-> {
-  const mine = primary;
-  const lost = mine?.hold;
-  if (retaking || !mine || !lost?.lost()) return "held";
+export async function retakeLostLibrary(
+  libraryId: string | undefined = primary?.paths.libraryId,
+): Promise<"held" | "elsewhere" | "retaken"> {
+  const mine = libraryId === undefined ? null : openLibraries.get(libraryId);
+  return mine ? retake(mine) : "held";
+}
+
+async function retake(
+  mine: OpenLibraryEntry,
+): Promise<"held" | "elsewhere" | "retaken"> {
+  const lost = mine.hold;
+  if (retaking.has(mine) || !lost?.lost()) return "held";
   const { db } = mine;
-  retaking = true;
+  retaking.add(mine);
   try {
     const hold = await holdLibrary(holderFile(mine.paths), host);
     if (!hold.held) return "elsewhere";
-    if (primary !== mine || mine.hold !== lost) {
+    if (
+      openLibraries.get(mine.paths.libraryId) !== mine ||
+      mine.hold !== lost
+    ) {
       /** The Library closed here while this waited. */
       hold.release();
       return "held";
@@ -254,7 +266,7 @@ export async function retakeLostLibrary(): Promise<
     });
     return "retaken";
   } finally {
-    retaking = false;
+    retaking.delete(mine);
   }
 }
 
@@ -510,21 +522,95 @@ export function shrinkDbMemory(): void {
   }
 }
 
+/** Closes the Library the window shows. A Library open beside it stays open and held. */
 export function closeDb(): void {
   const closing = primary;
-  if (closing) {
-    /** Closing writes to the index, so it comes before this process gives the Library up. */
-    try {
-      closing.db.$raw.close();
-    } catch (error) {
-      log.warn("[pond db] close failed", error);
-    }
-  }
-  /** Released while the entry is still listed, so its hold goes with it. */
-  releaseHeldLibrary();
   if (!closing) return;
-  openLibraries.delete(closing.paths.libraryId);
+  close(closing);
   primary = null;
+}
+
+function close(entry: OpenLibraryEntry): void {
+  /** Closing writes to the index, so it comes before this process gives the Library up. */
+  try {
+    entry.db.$raw.close();
+  } catch (error) {
+    log.warn("[pond db] close failed", error);
+  }
+  entry.hold?.release();
+  entry.hold = null;
+  openLibraries.delete(entry.paths.libraryId);
+  if (openLibraries.size > 0) return;
+  if (retakeTimer) clearInterval(retakeTimer);
+  retakeTimer = undefined;
+}
+
+/** A Library this process has open beside the one the window shows. */
+export interface BesideLibrary {
+  paths: PondPaths;
+  db: Db;
+  /** True once another process has taken the Library, or it has closed here: a write must not commit. */
+  lost: () => boolean;
+}
+
+function beside(entry: OpenLibraryEntry): BesideLibrary {
+  return {
+    paths: entry.paths,
+    db: entry.db,
+    lost: () => entry.hold?.lost() ?? true,
+  };
+}
+
+/**
+ * Opens a Library beside the one the window shows, and keeps it: this process holds it and
+ * has its index open until `closeLibraryBeside`. The Library shown stays as it is, and so
+ * does everything that works on it. None of the opened Library's background work starts.
+ * Answers null for a Library this process already has open.
+ */
+export async function openLibraryBeside(
+  paths: PondPaths,
+): Promise<BesideLibrary | null> {
+  const sameFolder = [...openLibraries.values()].some(
+    (entry) => entry.paths.libraryRoot === paths.libraryRoot,
+  );
+  if (sameFolder || openLibraries.has(paths.libraryId)) return null;
+  log.info("[pond db] opening a Library beside the one shown", paths.indexDb);
+  const hold = await holdLibrary(holderFile(paths), host, {
+    waitMs: holderWaitMs,
+    force: true,
+  });
+  if (!hold.held) throw new Error("The Library couldn't be held.");
+  let opened: OpenedIndex;
+  try {
+    opened = await openLibraryIndex(paths, {
+      recover: hold.forced ? "taken" : true,
+    });
+  } catch (error) {
+    hold.release();
+    throw error;
+  }
+  if (openLibraries.has(paths.libraryId)) {
+    /** The same Library opened here while this one waited for its holder. */
+    opened.db.$raw.close();
+    hold.release();
+    return null;
+  }
+  const entry: OpenLibraryEntry = { paths, db: opened.db, hold };
+  openLibraries.set(paths.libraryId, entry);
+  watchKeptLibraries();
+  return beside(entry);
+}
+
+/** A Library open beside the one the window shows, by id. Never the one shown. */
+export function besideLibrary(libraryId: string): BesideLibrary | null {
+  const entry = openLibraries.get(libraryId);
+  return entry && entry !== primary ? beside(entry) : null;
+}
+
+/** Closes a Library open beside the one the window shows, once its writes have finished. */
+export function closeLibraryBeside(libraryId: string): void {
+  const entry = openLibraries.get(libraryId);
+  if (entry && entry !== primary) close(entry);
 }
 
 function ensureLibraryMetadata(): void {

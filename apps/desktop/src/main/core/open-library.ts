@@ -1,9 +1,10 @@
+import type { SyncAction } from "@pond/schema/db";
 import {
   guestLibrary,
   outsideLibrary,
   untilLibraryOpens,
 } from "../database/guest";
-import { openLibrary, shownLibrary } from "../db";
+import { besideLibrary, openLibrary, shownLibrary } from "../db";
 import type { Db } from "../db";
 import { libraryNameFromPath } from "../lib/library-id";
 import type { PondPaths } from "../paths";
@@ -58,6 +59,37 @@ export function inShownLibrary<T>(run: () => Promise<T>): Promise<T> {
     const shown = shownLibrary();
     return shown ? enter(shown, run) : untilLibraryOpens(run);
   });
+}
+
+/**
+ * Runs `run` in a Library this process has open beside the one the window shows. What `run`
+ * awaits stays in that Library, and fails on its closed index once it closes. An edit made
+ * there reaches `onSyncAction` only: the window, listeners and background work of the
+ * Library shown never hear of it.
+ */
+export async function inLibraryBeside<T>(
+  libraryId: string,
+  run: () => Promise<T>,
+  onSyncAction?: (action: SyncAction) => void,
+): Promise<T> {
+  const library = besideLibrary(libraryId);
+  if (!library) throw new Error("That Library isn't open beside this one.");
+  const { paths, db, lost } = library;
+  return outsideLibrary(() =>
+    guestLibrary.run(
+      {
+        paths,
+        db,
+        library: {
+          id: paths.libraryId,
+          name: libraryNameFromPath(paths.libraryRoot),
+        },
+        lost,
+        onSyncAction,
+      },
+      run,
+    ),
+  );
 }
 
 /**

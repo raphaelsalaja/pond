@@ -1,5 +1,6 @@
 export type { Db } from "./database/client";
 export {
+  besideLibrary,
   closeDb,
   getDb,
   getGlobalDb,
