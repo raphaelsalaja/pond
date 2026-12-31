@@ -182,7 +182,10 @@ describe.skipIf(!nativeAvailable())(
 
       /** The Save is looked up, and not found, where an unplaced read is refused before it looks. */
       await expect(
-        openPreviewWindow({ saveId: "gone", fileIndex: 0, kind: "detached" }),
+        openPreviewWindow(
+          { sender: { id: 1 } },
+          { saveId: "gone", fileIndex: 0, kind: "detached" },
+        ),
       ).rejects.toThrow("The Save no longer exists.");
     });
 
@@ -191,6 +194,7 @@ describe.skipIf(!nativeAvailable())(
       const reached: Array<string | null> = [];
 
       await answerChatTurn(
+        1,
         { postMessage() {}, close() {} },
         agentStreamRequest.parse({
           chatId: "chat",

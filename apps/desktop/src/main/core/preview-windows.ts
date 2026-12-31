@@ -49,6 +49,7 @@ import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import { mainWindowState } from "../window-state";
 import { copyExportFile } from "./export-files";
 import { getPrefs, setPrefs, subscribePrefs } from "./prefs";
+import { followWindowLibrary, forgetWindowLibrary } from "./window-library";
 
 interface PreviewEntry {
   window: BrowserWindow;
@@ -212,6 +213,7 @@ function sendState(entry: PreviewEntry): void {
 }
 
 async function createPreviewWindow(
+  event: { sender: { id: number } },
   input: PreviewWindowOpen,
 ): Promise<{ windowId: number }> {
   const generation = libraryGeneration;
@@ -268,7 +270,13 @@ async function createPreviewWindow(
   };
   const entry = { window, state };
   entries.set(window.id, entry);
-  window.on("closed", () => entries.delete(window.id));
+  /** The preview's own calls read the Save, so they run in the Library its opener shows. */
+  const pageId = window.webContents.id;
+  followWindowLibrary(pageId, event.sender.id);
+  window.on("closed", () => {
+    entries.delete(window.id);
+    forgetWindowLibrary(pageId);
+  });
   const updateFullscreen = () => {
     entry.state = { ...entry.state, fullscreen: window.isFullScreen() };
     sendState(entry);
@@ -497,7 +505,7 @@ export function closePreviewWindows(): void {
   entries.clear();
 }
 
-/** Opens a preview window on a Save of the Library the window shows. */
+/** Opens a preview window on a Save of the Library the calling window shows. */
 export const openPreviewWindow = inWindowLibrary(createPreviewWindow);
 
 export function registerPreviewWindowHandlers(bus: IpcMain): void {
@@ -512,10 +520,11 @@ export function registerPreviewWindowHandlers(bus: IpcMain): void {
       sendState(entry);
     }
   });
-  /** Opening, moving to another file and acting on the file each read the Save, so they run in the Library shown. */
+  /** Opening, moving to another file and acting on the file each read the Save, so they run in the Library the window shows. */
   safeHandle(
     IPC.previewOpen,
-    (_event, raw) => openPreviewWindow(PreviewWindowOpenSchema.parse(raw)),
+    (event, raw) =>
+      openPreviewWindow(event, PreviewWindowOpenSchema.parse(raw)),
     bus,
   );
   safeHandle(

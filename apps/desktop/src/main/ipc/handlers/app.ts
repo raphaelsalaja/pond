@@ -18,6 +18,7 @@ import {
   undoStep,
 } from "../../core/undo";
 import { hasUserTitle } from "../../core/user-metadata";
+import { besideLibraryOfWindow } from "../../core/window-library";
 import { openSavedFile } from "../../lib/open-saved-file";
 import { getMainWindow } from "../../window";
 import { resolveSaveFilePath, libraryHandle } from "../helpers";
@@ -29,7 +30,8 @@ const UndoStepIdSchema = z.string().min(1).max(64);
 export function registerAppHandlers(): void {
   ipcMain.on(IPC.libraryId, (event) => {
     try {
-      event.returnValue = currentLibraryId();
+      event.returnValue =
+        besideLibraryOfWindow(event.sender.id) ?? currentLibraryId();
     } catch {
       event.returnValue = "unbound";
     }

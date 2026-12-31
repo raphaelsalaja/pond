@@ -28,6 +28,12 @@ import {
   inOpenLibrary,
   inShownLibrary,
 } from "../core/open-library";
+import {
+  besideLibraryOfWindow,
+  followWindowLibrary,
+  forgetWindowLibrary,
+  showLibraryInWindow,
+} from "../core/window-library";
 import { inWindowLibrary } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { startLibraryBackgroundWork } from "../library-services";
@@ -418,15 +424,66 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
 
   it("runs a Library channel's call in the Library shown, with the call's own arguments", async () => {
     await getDb();
-    const where = inWindowLibrary((id: string) => ({
+    const where = inWindowLibrary((_event, id: string) => ({
       id,
       root: guestLibrary.getStore()?.paths.libraryRoot,
     }));
 
-    expect(await where("a-save")).toEqual({
+    expect(await where({ sender: { id: 1 } }, "a-save")).toEqual({
       id: "a-save",
       root: join(root, "Open.pond"),
     });
+  });
+
+  it("runs each window's call in the Library that window shows", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    showLibraryInWindow(7, "second-library");
+    /** A preview opened from the second window, and one opened from the first. */
+    followWindowLibrary(8, 7);
+    followWindowLibrary(9, 1);
+    try {
+      const add = inWindowLibrary((_event, id: string) =>
+        executeBatch([create(id)]),
+      );
+      await add({ sender: { id: 1 } }, "from-first");
+      await add({ sender: { id: 7 } }, "from-second");
+      await add({ sender: { id: 8 } }, "from-its-preview");
+      await add({ sender: { id: 9 } }, "from-first-preview");
+
+      expect(savedIn(shown.db)).toEqual(["from-first", "from-first-preview"]);
+      expect(savedIn(second.db)).toEqual(["from-its-preview", "from-second"]);
+      expect(besideLibraryOfWindow(7)).toBe("second-library");
+      expect(besideLibraryOfWindow(1)).toBeUndefined();
+    } finally {
+      for (const id of [7, 8, 9]) forgetWindowLibrary(id);
+    }
+  });
+
+  it("fails a window's call once its Library has closed, and never answers from the first window's", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    try {
+      const add = inWindowLibrary((_event, id: string) =>
+        executeBatch([create(id)]),
+      );
+      closeLibraryBeside("second-library");
+
+      await expect(add({ sender: { id: 7 } }, "astray")).rejects.toThrow(
+        "isn't open",
+      );
+      expect(savedIn(shown.db)).toEqual([]);
+
+      forgetWindowLibrary(7);
+      await add({ sender: { id: 7 } }, "a-new-window");
+      expect(savedIn(shown.db)).toEqual(["a-new-window"]);
+    } finally {
+      forgetWindowLibrary(7);
+    }
   });
 
   it("starts a Library's background work inside that Library, where it stays after a switch", async () => {
