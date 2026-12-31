@@ -3,6 +3,7 @@ import {
   guestLibrary,
   outsideLibrary,
   untilLibraryOpens,
+  visitedLibrary,
 } from "../database/guest";
 import { besideLibrary, openLibrary, shownLibrary } from "../db";
 import type { Db } from "../db";
@@ -110,6 +111,12 @@ export function libraryJob<T>(job: () => Promise<T> | T): () => Promise<void> {
  * the index tells it that the Library has closed. Outside any Library there is nothing to
  * have closed.
  */
+/** Whether the caller works in a Library a second window shows, not the first window's. */
+export function inSecondWindowLibrary(): boolean {
+  const visited = visitedLibrary();
+  return visited !== undefined && besideLibrary(visited.library.id) !== null;
+}
+
 export function libraryStillOpen(): boolean {
   const library = guestLibrary.getStore();
   return !library || library.db.$raw.open;

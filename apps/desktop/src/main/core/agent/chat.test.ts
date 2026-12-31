@@ -10,13 +10,21 @@ import type {
 import { DEFAULT_FISH_ID } from "../../../shared/fish-contracts";
 import type { Fish, FishPresence } from "../../../shared/fish-contracts";
 import { routineTools } from "../fish/routine-tools";
-import { sendMessage as send, stopMessage } from "./chat";
+import {
+  anyActiveMessages,
+  hasActiveMessages,
+  sendMessage as send,
+  stopAllMessages,
+  stopLibraryMessages,
+  stopMessage,
+} from "./chat";
 import type { ChatDependencies } from "./chat";
 import type { ToolSpec } from "./complete";
 import { createModelCatalog } from "./model-catalog";
 import type { LibraryScope } from "./tools";
 
 interface ChatTestState {
+  library: ReturnType<ChatDependencies["library"]>;
   prefs: typeof DEFAULT_PREFS;
   reply: ChatDependencies["completeWithTools"];
   key: string | null;
@@ -53,7 +61,10 @@ const koi: Fish = {
   createdAt: 0,
   updatedAt: 0,
 };
+const FIRST_LIBRARY = { id: "first", secondWindow: false };
+
 const mock: ChatTestState = {
+  library: FIRST_LIBRARY,
   fish: koi,
   presence: [],
   scopes: [],
@@ -73,6 +84,7 @@ const mock: ChatTestState = {
   question: undefined,
 };
 const dependencies: ChatDependencies = {
+  library: () => mock.library,
   conversationExists: async () => true,
   getPrefs: async () => mock.prefs,
   fishForChat: async () => mock.fish,
@@ -308,6 +320,7 @@ it.each([false, true])(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.library = FIRST_LIBRARY;
   mock.history = [];
   mock.question = undefined;
   mock.fish = koi;
@@ -542,6 +555,65 @@ describe("Assistant requests", () => {
       ok: false,
       error: "This reply already finished.",
     });
+  });
+});
+
+/** A reply that waits for its stop, or never ends when `deaf`. */
+function pendingReply(deaf = false) {
+  const started = Promise.withResolvers<void>();
+  const reply: ChatDependencies["completeWithTools"] = async (input) => {
+    input.onText("Partial reply");
+    started.resolve();
+    const stopped = Promise.withResolvers<string>();
+    if (!deaf) {
+      input.abortController.signal.addEventListener(
+        "abort",
+        () => stopped.reject(new Error("aborted")),
+        { once: true },
+      );
+    }
+    return stopped.promise;
+  };
+  return { reply, started: started.promise };
+}
+
+describe("two Libraries", () => {
+  it("stops the first window's replies and leaves a second window's, then stops those with their window", async () => {
+    const first = pendingReply();
+    mock.reply = first.reply;
+    const inFirst = sendMessage(request);
+    await first.started;
+
+    /** A Fish has the same chat id in every Library, so both replies run at once. */
+    const second = pendingReply();
+    mock.reply = second.reply;
+    mock.library = { id: "second", secondWindow: true };
+    const inSecond = sendMessage({ ...request, requestId: "in-second" });
+    await second.started;
+    mock.library = FIRST_LIBRARY;
+
+    stopAllMessages();
+    expect(await inFirst).toMatchObject({ stopped: true });
+    expect(hasActiveMessages()).toBe(false);
+    expect(anyActiveMessages()).toBe(true);
+
+    await stopLibraryMessages("first");
+    expect(anyActiveMessages()).toBe(true);
+    await stopLibraryMessages("second");
+    expect(anyActiveMessages()).toBe(false);
+    expect(await inSecond).toMatchObject({ stopped: true });
+  });
+
+  it("does not wait past its limit for a reply that ignores its stop", async () => {
+    const deaf = pendingReply(true);
+    mock.reply = deaf.reply;
+    mock.library = { id: "deaf", secondWindow: true };
+    void sendMessage({ ...request, requestId: "deaf" });
+    await deaf.started;
+    mock.library = FIRST_LIBRARY;
+
+    await stopLibraryMessages("deaf", 20);
+    expect(anyActiveMessages()).toBe(true);
   });
 });
 

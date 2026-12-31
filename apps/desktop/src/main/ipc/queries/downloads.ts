@@ -18,6 +18,7 @@ import {
 import { z } from "zod";
 import { clearUnfinishedDownloads } from "../../core/clear-unfinished-downloads";
 import { executeBatch, withMutationScope } from "../../core/executor";
+import { inSecondWindowLibrary } from "../../core/open-library";
 import { downloadActivity } from "../../core/pipeline/download-activity";
 import { pipelineSnapshot } from "../../core/pipeline/reconciler-client";
 import { recordBatchForUndo } from "../../core/undo";
@@ -98,8 +99,15 @@ function toHistoryRow(row: HistoryRow): DownloadHistoryRow | null {
 }
 
 export const downloadsQueries = {
-  "downloads.activity": query(z.object({}), () => downloadActivity.snapshot()),
-  "pipeline.status": query(z.object({}), () => pipelineSnapshot()),
+  /** The queue works on the first window's Library, so a second window's is at rest. */
+  "downloads.activity": query(z.object({}), () =>
+    inSecondWindowLibrary() ? [] : downloadActivity.snapshot(),
+  ),
+  "pipeline.status": query(z.object({}), () =>
+    inSecondWindowLibrary()
+      ? { paused: false, inflight: 0 }
+      : pipelineSnapshot(),
+  ),
 
   "downloads.clearUnfinished": query(z.object({}), () =>
     withMutationScope(async () =>

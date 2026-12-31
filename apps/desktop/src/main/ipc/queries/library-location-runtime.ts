@@ -41,10 +41,8 @@ import {
 } from "../../core/pipeline/reconciler-client";
 import { invalidatePrefs } from "../../core/prefs";
 import { closePreviewWindows } from "../../core/preview-windows";
-import {
-  closeQuickCapture,
-  keepQuickCaptureDraft,
-} from "../../core/quick-capture-overlay";
+import { closeQuickCapture } from "../../core/quick-capture-overlay";
+import { dropQuickCaptureDraftOf } from "../../core/quick-capture-overlay/draft";
 import { invalidateStorageSnapshot } from "../../core/storage-stats";
 import {
   startStorageWatcher,
@@ -223,10 +221,9 @@ export async function reopenLibrary(): Promise<void> {
   closeCombineImagesWindow();
   /** An overlay open for a second window's Library stays, with its draft. */
   if (overlayLibrary("fileRing") === null) closeFileRingOverlay();
-  if (overlayLibrary("quickCapture") === null) {
-    closeQuickCapture();
-    keepQuickCaptureDraft(null);
-  }
+  if (overlayLibrary("quickCapture") === null) closeQuickCapture();
+  /** The first window's draft names a Folder of the Library it leaves, whoever Quick Capture opened for last. */
+  dropQuickCaptureDraftOf(null);
   stopLibraryBackgroundWork();
   stopStorageWatcher();
   libraryHealthService.cancel();

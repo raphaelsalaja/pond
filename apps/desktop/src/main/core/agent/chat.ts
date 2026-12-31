@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { agentChats } from "@pond/schema/db";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
@@ -27,7 +28,7 @@ import { DEFAULT_FISH_ID } from "../../../shared/fish-contracts";
 import type { Fish } from "../../../shared/fish-contracts";
 import { displayName } from "../../../shared/provider-models";
 import type { OkResult } from "../../../shared/query-contracts-shared";
-import { besideLibrary, getDb } from "../../db";
+import { getDb } from "../../db";
 import { broadcast } from "../../lib/broadcast";
 import { resolvePaths } from "../../paths";
 import { setFishPresence } from "../fish/presence";
@@ -36,6 +37,7 @@ import { fishScopeFilter } from "../fish/scope";
 import { listFish } from "../fish/store";
 import { listFolders } from "../folders";
 import { chatMemoryForActiveLibrary } from "../memory/active-memory";
+import { inSecondWindowLibrary } from "../open-library";
 import { getPrefs } from "../prefs";
 import { isTextAttachment } from "./attached-text";
 import type { CompletionInput } from "./complete";
@@ -52,6 +54,13 @@ import { loadModelTranscript } from "./transcript";
 import { imagesForSaves, visionEnabled } from "./vision";
 
 const chatDependencies = {
+  /** The Library a reply is written in, and whether a second window shows it. */
+  library() {
+    return {
+      id: resolvePaths().libraryId,
+      secondWindow: inSecondWindowLibrary(),
+    };
+  },
   async conversationExists(id: string) {
     const db = await getDb();
     return Boolean(
@@ -111,6 +120,8 @@ interface ActiveRun {
   requestId: string;
   controller: AbortController;
   libraryId: string;
+  /** A second window's reply goes on when the first window changes Library. */
+  secondWindow: boolean;
   /** Resolves once the turn has ended and written what it had. */
   ended: Promise<void>;
 }
@@ -118,13 +129,9 @@ interface ActiveRun {
 /** The replies being written, by Library and chat: a Fish has the same chat id in every Library. */
 const active = new Map<string, ActiveRun>();
 
-function runKey(chatId: string): string {
-  return `${resolvePaths().libraryId}\n${chatId}`;
-}
-
-/** The runs of the Library the first window shows: every run but those of a Library open beside it. */
+/** The runs of the Library the first window shows: every run but those of a second window's. */
 function firstWindowRuns(): Array<ActiveRun> {
-  return [...active.values()].filter((run) => !besideLibrary(run.libraryId));
+  return [...active.values()].filter((run) => !run.secondWindow);
 }
 
 /** Image loading starts early; its rejection surfaces at the later await, after the user message is saved. */
@@ -178,13 +185,31 @@ export function anyActiveMessages(): boolean {
   return active.size > 0;
 }
 
-/** Stops one Library's replies and waits for each to end: its window is closing. */
-export async function stopLibraryMessages(libraryId: string): Promise<void> {
+/** How long a stopped reply may take to end before its Library closes without it. */
+const STOP_WAIT_MS = 5000;
+
+/**
+ * Stops one Library's replies and waits for each to end: its window is closing. A reply
+ * that ignores its stop is not waited for past `waitMs`, so it cannot keep the Library open.
+ */
+export async function stopLibraryMessages(
+  libraryId: string,
+  waitMs = STOP_WAIT_MS,
+): Promise<void> {
   const runs = [...active.values()].filter(
     (run) => run.libraryId === libraryId,
   );
+  if (runs.length === 0) return;
   for (const run of runs) run.controller.abort();
-  await Promise.all(runs.map((run) => run.ended));
+  const waited = new AbortController();
+  try {
+    await Promise.race([
+      Promise.all(runs.map((run) => run.ended)),
+      sleep(waitMs, undefined, { signal: waited.signal }).catch(() => {}),
+    ]);
+  } finally {
+    waited.abort();
+  }
 }
 
 export async function sendMessage(
@@ -193,7 +218,8 @@ export async function sendMessage(
   onEvent?: (event: AssistantEvent) => void,
 ): Promise<AssistantSendResult> {
   const { chatId, requestId, content, provider } = input;
-  const key = runKey(chatId);
+  const library = deps.library();
+  const key = `${library.id}\n${chatId}`;
   if (active.has(key)) {
     return { chatId, error: "Wait for the current reply or stop it first." };
   }
@@ -203,7 +229,8 @@ export async function sendMessage(
     chatId,
     requestId,
     controller,
-    libraryId: resolvePaths().libraryId,
+    libraryId: library.id,
+    secondWindow: library.secondWindow,
     ended: ended.promise,
   });
   const startedAt = deps.now();

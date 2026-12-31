@@ -7,6 +7,8 @@ import { messages } from "../../../shared/i18n";
 import type { LibrarySyncQueryResults } from "../../../shared/library-sync-contracts";
 import type { PondSyncQueryResults } from "../../../shared/pond-sync-contracts";
 import { cloudDriveAt } from "../../core/library-sync/cloud-drive";
+import { librarySyncOff } from "../../core/library-sync/service";
+import { inSecondWindowLibrary } from "../../core/open-library";
 import { libraryRoot } from "../../paths";
 import { ensurePondSuffix } from "./library-location-paths";
 import { query } from "./params";
@@ -102,7 +104,8 @@ export const librarySyncQueries = {
   "librarySync.status": query(
     z.object({}),
     async (): Promise<LibrarySyncQueryResults["librarySync.status"]> => ({
-      ...(await load()).status(),
+      /** Sync is bound to the first window's Library, so a second window shows it off. */
+      ...(inSecondWindowLibrary() ? librarySyncOff() : (await load()).status()),
       offersIPhone: Boolean(process.env["POND_IPHONE"]),
     }),
   ),

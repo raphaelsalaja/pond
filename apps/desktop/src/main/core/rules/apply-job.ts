@@ -3,6 +3,7 @@ import log from "electron-log/main.js";
 import type { Rule, RuleApplyState } from "../../../shared/rule-contracts";
 import { getDb } from "../../db";
 import { libraryRoot } from "../../paths";
+import { inSecondWindowLibrary } from "../open-library";
 import { libraryStillOpen } from "../open-library";
 import { applyRules, recordRunForUndo } from "./engine";
 import { allMatchingIds } from "./inspect";
@@ -14,8 +15,9 @@ const CHUNK = 200;
 let state: RuleApplyState = { status: "idle" };
 let controller: AbortController | null = null;
 
+/** The job runs on the first window's Library, so a second window's is idle. */
 export function applyState(): RuleApplyState {
-  return state;
+  return inSecondWindowLibrary() ? { status: "idle" } : state;
 }
 
 export function cancelApplyJob(): void {

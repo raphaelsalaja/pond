@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ import {
   besideLibrary,
   closeDb,
   closeLibraryBeside,
+  getDb,
   LibraryOpenBesideError,
   openLibrary,
   setLibraryHost,
@@ -28,6 +30,7 @@ import {
 import { invalidatePaths, resolvePaths } from "../paths";
 import { executeBatch } from "./executor";
 import { holderFile, holdLibrary, writeLockFile } from "./library-holder";
+import { runLibraryTransfer } from "./library-transfers";
 import { createLibraryWindows } from "./library-windows";
 import type { LibraryWindow } from "./library-windows";
 import { inLibraryBeside, inShownLibrary } from "./open-library";
@@ -274,6 +277,46 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
     expect(besideLibrary("second")).toBeNull();
     expect(readFileSync(lock, "utf8")).toBe(`${process.pid} held-elsewhere`);
     rmSync(lock);
+  });
+
+  it("ends a Library's import before its window's close shuts the index, and starts clean when it opens again", async () => {
+    const second = libraryAt("Second", "second");
+    const all = libraryWindows();
+    await all.open(second);
+    const started = Promise.withResolvers<void>();
+    const go = Promise.withResolvers<void>();
+    const importing = inLibraryBeside("second", () =>
+      runLibraryTransfer(async () => {
+        started.resolve();
+        await go.promise;
+        return executeBatch([create("imported")]);
+      }),
+    );
+    await started.promise;
+    windows.delete("second");
+    const closing = closed?.("second");
+
+    /** Nothing new starts in a Library that is closing, and its index stays open for the import. */
+    await expect(
+      inLibraryBeside("second", () => runLibraryTransfer(async () => "late")),
+    ).rejects.toThrow("The library is changing.");
+    expect(besideLibrary("second")).not.toBeNull();
+    /** Asked for again meanwhile, the Library opens once the import and the close have ended. */
+    const again = all.open(second);
+    go.resolve();
+    await expect(importing).resolves.toHaveLength(1);
+    await closing;
+    await expect(again).resolves.toEqual({ ok: true, path: second });
+    expect(besideLibrary("second")).not.toBeNull();
+
+    await expect(
+      inLibraryBeside("second", () => runLibraryTransfer(async () => "again")),
+    ).resolves.toBe("again");
+    expect(
+      await inLibraryBeside("second", async () =>
+        (await getDb()).select().from(saves).all(),
+      ),
+    ).toHaveLength(1);
   });
 
   it("reopens the remembered windows, skipping a Library that is gone or in use elsewhere", async () => {

@@ -672,6 +672,13 @@ export function besideLibrary(libraryId: string): BesideLibrary | null {
   return entry && entry !== primary ? beside(entry) : null;
 }
 
+/** The folders of the Libraries open beside the one the first window shows. */
+export function besideLibraryRoots(): Array<string> {
+  return [...openLibraries.values()].flatMap((entry) =>
+    entry === primary ? [] : [entry.paths.libraryRoot],
+  );
+}
+
 /**
  * Closes a Library open beside the one the window shows. A write in flight there holds the
  * Library's write lock, so the close waits for that lock and never cuts a write off halfway.

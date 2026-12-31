@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir, uptime } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
@@ -45,6 +45,7 @@ import {
 import {
   inLibraryBeside,
   inOpenLibrary,
+  inSecondWindowLibrary,
   inShownLibrary,
 } from "../core/open-library";
 import {
@@ -56,6 +57,13 @@ import {
   subscribePrefs,
 } from "../core/prefs";
 import { rememberSaveDrag, resolveSaveDrop } from "../core/save-drag-session";
+import { splitAllStatus, startSplitAll } from "../core/split-all";
+import {
+  cancelOwnTransferJob,
+  dismissOwnTransferJob,
+  ownTransferJobs,
+  runTransferJob,
+} from "../core/transfer-jobs";
 import {
   canUndo,
   clearUndoHistory,
@@ -227,6 +235,31 @@ function putNote(savesDir: string, text: string): void {
 async function readNote(host: string): Promise<string | number> {
   const response = await servePondUrl(new Request(`pond://${host}/note.txt`));
   return response.ok ? response.text() : response.status;
+}
+
+/** A request to export from the Library the caller works in. */
+function exportTo(destination: string) {
+  return {
+    kind: "export_files" as const,
+    origin: resolvePaths().libraryRoot,
+    destination,
+  };
+}
+
+/** The jobs written under `folder`, by name. Earlier runs leave theirs in the shared store. */
+function names(
+  jobs: Awaited<ReturnType<typeof ownTransferJobs>>,
+  folder: string,
+) {
+  return jobs.flatMap((job) =>
+    dirname(job.request.destination) === folder
+      ? [basename(job.request.destination)]
+      : [],
+  );
+}
+
+function noMinimum(): null {
+  return null;
 }
 
 describe.skipIf(!nativeAvailable())("opening a Library", () => {
@@ -735,6 +768,105 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       resumeLibraryTransfers();
       forgetUndoHistory("second-library");
       clearUndoHistory();
+    }
+  });
+
+  it("shows each window its own Library's transfer jobs, and lets it stop and clear only those", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    await inShownLibrary(() =>
+      runTransferJob(exportTo(join(root, "from-first")), async () => {}),
+    );
+    const started = Promise.withResolvers<void>();
+    const go = Promise.withResolvers<void>();
+    const running = inLibraryBeside("second-library", () =>
+      runTransferJob(exportTo(join(root, "from-second")), async () => {
+        started.resolve();
+        await go.promise;
+      }),
+    );
+    await started.promise;
+    const first = await inShownLibrary(ownTransferJobs);
+    const second = await inLibraryBeside("second-library", ownTransferJobs);
+    expect(names(first, root)).toEqual(["from-first"]);
+    expect(names(second, root)).toEqual(["from-second"]);
+    const mine = first.find((job) => dirname(job.request.destination) === root);
+    const [theirs] = second;
+    if (!mine || !theirs) throw new Error("Missing transfer job");
+
+    /** The first window can neither stop nor clear the second window's job. */
+    expect(await inShownLibrary(() => cancelOwnTransferJob(theirs.id))).toEqual(
+      { ok: false, error: "This transfer already finished." },
+    );
+    expect(
+      await inLibraryBeside("second-library", () =>
+        dismissOwnTransferJob(mine.id),
+      ),
+    ).toEqual({ ok: false, error: "This transfer is already gone." });
+    expect(names(await inShownLibrary(ownTransferJobs), root)).toEqual([
+      "from-first",
+    ]);
+
+    expect(
+      await inLibraryBeside("second-library", () =>
+        cancelOwnTransferJob(theirs.id),
+      ),
+    ).toEqual({ ok: true });
+    go.resolve();
+    await expect(running).rejects.toThrow();
+    expect(await inShownLibrary(() => dismissOwnTransferJob(mine.id))).toEqual({
+      ok: true,
+    });
+    expect(
+      await inLibraryBeside("second-library", () =>
+        dismissOwnTransferJob(theirs.id),
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("shows a second window none of the first window's background state", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    expect(await inShownLibrary(async () => inSecondWindowLibrary())).toBe(
+      false,
+    );
+    expect(
+      await inLibraryBeside("second-library", async () =>
+        inSecondWindowLibrary(),
+      ),
+    ).toBe(true);
+
+    /** A long job of the first window's Library reads as running there only. */
+    const hold = Promise.withResolvers<void>();
+    const paged = Promise.withResolvers<void>();
+    await inShownLibrary(async () =>
+      startSplitAll({
+        page: async () => {
+          paged.resolve();
+          return [];
+        },
+        minMedia: async () => {
+          await hold.promise;
+          return noMinimum;
+        },
+        split: () => Promise.reject(new Error("Nothing to split")),
+        library: () => "open-library",
+        pause: async () => {},
+      }),
+    );
+    try {
+      expect((await inShownLibrary(async () => splitAllStatus())).running).toBe(
+        true,
+      );
+      expect(
+        (await inLibraryBeside("second-library", async () => splitAllStatus()))
+          .running,
+      ).toBe(false);
+    } finally {
+      hold.resolve();
+      await paged.promise;
     }
   });
 

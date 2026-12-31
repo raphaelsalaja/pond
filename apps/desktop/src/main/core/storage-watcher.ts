@@ -4,6 +4,7 @@ import log from "electron-log/main.js";
 import { IPC } from "../../shared/constants";
 import { outsideLibrary } from "../database/guest";
 import { labelWork } from "../lib/main-thread-work";
+import { inSecondWindowLibrary } from "./open-library";
 import { getPrefs } from "./prefs";
 import { getStorageSnapshot } from "./storage-stats";
 import { cancelAllSyncs } from "./sync/sync-status";
@@ -48,8 +49,9 @@ export function isAutoVideoBlockedByStorageGuard(): boolean {
   return videoBlocked;
 }
 
+/** The guard measures the first window's Library. A second window's reads as not measured. */
 export function getStorageGuardState(): StorageGuardStatus {
-  return lastStatus;
+  return inSecondWindowLibrary() ? UNMEASURED : lastStatus;
 }
 
 export async function startStorageWatcher(): Promise<void> {

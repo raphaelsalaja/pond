@@ -12,6 +12,7 @@ import {
 } from "../../core/auto-import";
 import { saveCropCopy } from "../../core/crop-copy";
 import { applyImageTransformToFile } from "../../core/image-transform";
+import { inSecondWindowLibrary } from "../../core/open-library";
 import { getPrefs } from "../../core/prefs";
 import { googleAuth, remoteFolderClient } from "../../core/remote-folders";
 import { createLinkFolders } from "../../core/remote-folders/link-folders";
@@ -91,8 +92,9 @@ export const inspectQueries = {
     }),
     applyImageTransformToFile,
   ),
+  /** Watched folders import into the first window's Library. A second window has none. */
   "autoImport.status": async () => ({
-    ...(await autoImportStatus()),
+    ...(inSecondWindowLibrary() ? { folders: [] } : await autoImportStatus()),
     googleDrive: googleAuth.available(),
   }),
 

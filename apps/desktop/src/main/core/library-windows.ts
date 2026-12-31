@@ -13,6 +13,10 @@ import {
 import { libraryPaths } from "../paths";
 import { mutationsSettled } from "./executor";
 import { isLibraryBackup } from "./library-backup";
+import {
+  forgetLibraryTransfers,
+  stopLibraryTransfersOf,
+} from "./library-transfers";
 import { lockNotesNow } from "./note-lock/session";
 import { inLibraryBeside } from "./open-library";
 import { recordRecentLibrary } from "./recent-libraries";
@@ -98,6 +102,8 @@ export function createLibraryWindows<Window extends LibraryWindow>(
   const rememberedFile = () => join(deps.appData(), "library-windows.json");
   /** The Libraries whose window is on its way, by folder. */
   const opening = new Map<string, Promise<LibraryWindowResult>>();
+  /** The Libraries closing behind a window that has gone, by id. An import may still be ending. */
+  const closing = new Map<string, Promise<void>>();
 
   function shownPaths(): Array<string> {
     return [...deps.windows.keys()].flatMap((libraryId) => {
@@ -183,6 +189,8 @@ export function createLibraryWindows<Window extends LibraryWindow>(
         return { error: "Use Restore Backup to open a copy of this snapshot." };
       }
       libraryId = readLibraryId(root) ?? readOrCreateLibraryId(root);
+      /** Its last window closed a moment ago: it opens again once that close has ended. */
+      await closing.get(libraryId);
       await deps.download(root);
     } catch (error) {
       return { error: error instanceof Error ? error.message : UNOPENED };
@@ -215,10 +223,25 @@ export function createLibraryWindows<Window extends LibraryWindow>(
     }
   }
 
-  async function closeLibrary(libraryId: string): Promise<void> {
+  /** Closes a window's Library. Asked to open meanwhile, the Library waits for this to end. */
+  function closeLibrary(libraryId: string): Promise<void> {
+    const closed = shutLibrary(libraryId).finally(() => {
+      if (closing.get(libraryId) === closed) closing.delete(libraryId);
+    });
+    closing.set(libraryId, closed);
+    return closed;
+  }
+
+  async function shutLibrary(libraryId: string): Promise<void> {
     deps.closePreviews(libraryId);
+    /**
+     * No import, export or capture starts in the Library from here on, and one under way
+     * ends before the index it writes to closes.
+     */
+    const transfers = stopLibraryTransfersOf(libraryId);
     try {
       await deps.stopMessages(libraryId);
+      await transfers;
       if (besideLibrary(libraryId)) {
         await inLibraryBeside(libraryId, async () => {
           /** A Lock Key opens one Library's Notes, and goes with its window. */
@@ -231,6 +254,7 @@ export function createLibraryWindows<Window extends LibraryWindow>(
     } catch (error) {
       deps.warn("[pond windows] closing the Library failed", error);
     } finally {
+      forgetLibraryTransfers(libraryId);
       forgetUndoHistory(libraryId);
     }
   }

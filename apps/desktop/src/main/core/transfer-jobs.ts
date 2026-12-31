@@ -17,9 +17,11 @@ import type {
   TransferRequest,
 } from "../../shared/transfer-contracts";
 import { appPath } from "../app-paths";
+import { besideLibraryRoots } from "../db";
 import { renameWithRetry } from "../lib/rename-retry";
 import { libraryRoot } from "../paths";
 import { runLibraryTransfer } from "./library-transfers";
+import { inSecondWindowLibrary } from "./open-library";
 
 const CopyCheckpointSchema = z.object({
   key: z.string(),
@@ -228,6 +230,53 @@ export function transferJobStore() {
   store ??= createTransferJobStore(join(appPath("userData"), "transfer-jobs"));
   return store;
 }
+async function sameFolder(one: string, other: string): Promise<boolean> {
+  try {
+    return (await realpath(one)) === (await realpath(other));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a job is the calling window's to see, stop and clear. A second window has its
+ * own Library's jobs only. The first window has its Library's and, as before, those of a
+ * Library no window shows; never those of a Library a second window shows.
+ */
+async function ownsTransferJob(job: TransferJob): Promise<boolean> {
+  if (await sameFolder(job.request.origin, libraryRoot())) return true;
+  if (inSecondWindowLibrary()) return false;
+  for (const root of besideLibraryRoots()) {
+    if (await sameFolder(job.request.origin, root)) return false;
+  }
+  return true;
+}
+
+/** The transfer jobs the calling window may see, newest first. */
+export async function ownTransferJobs(): Promise<Array<TransferJob>> {
+  const jobs = await transferJobStore().list();
+  const own = await Promise.all(jobs.map(ownsTransferJob));
+  return jobs.filter((_, index) => own[index]);
+}
+
+/** Stops a running job of the calling window's Library. Another window's job is not found. */
+export async function cancelOwnTransferJob(id: string): Promise<OkResult> {
+  const jobs = await ownTransferJobs();
+  if (!jobs.some((job) => job.id === id)) {
+    return { ok: false, error: "This transfer already finished." };
+  }
+  return transferJobStore().cancel(id);
+}
+
+/** Clears a finished job of the calling window's Library. Another window's job is not found. */
+export async function dismissOwnTransferJob(id: string): Promise<OkResult> {
+  const jobs = await ownTransferJobs();
+  if (!jobs.some((job) => job.id === id)) {
+    return { ok: false, error: "This transfer is already gone." };
+  }
+  return transferJobStore().dismiss(id);
+}
+
 export function runTransferJob<T>(
   request: TransferRequest,
   operation: () => Promise<T>,

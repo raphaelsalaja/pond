@@ -8,6 +8,8 @@ interface Gate {
   interruptible: Set<AbortController>;
   paused: boolean;
   resumed: PromiseWithResolvers<void>;
+  /** Set once the Library's window closes. Nothing starts again on this gate. */
+  closed: boolean;
 }
 
 function createGate(): Gate {
@@ -16,6 +18,7 @@ function createGate(): Gate {
     interruptible: new Set(),
     paused: false,
     resumed: Promise.withResolvers<void>(),
+    closed: false,
   };
 }
 
@@ -87,7 +90,7 @@ export async function runInterruptibleTransfer<T>(
         }
       });
     } catch (error) {
-      if (!controller.signal.aborted) throw error;
+      if (!controller.signal.aborted || mine.closed) throw error;
       if (mine.paused) await mine.resumed.promise;
       if (!stillWanted()) throw error;
     }
@@ -110,6 +113,27 @@ export async function stopLibraryTransfers(
     }
   }
   await Promise.all(shownGate.active);
+}
+
+/**
+ * A second window's Library is closing: refuses new imports, exports and captures there,
+ * stops what a close may cut short and waits for the rest, so the index never closes under
+ * one. The gate stays until {@link forgetLibraryTransfers}, which follows the close.
+ */
+export async function stopLibraryTransfersOf(libraryId: string): Promise<void> {
+  const mine = besideGates.get(libraryId) ?? createGate();
+  besideGates.set(libraryId, mine);
+  mine.paused = true;
+  mine.closed = true;
+  for (const controller of mine.interruptible) {
+    controller.abort(new Error("The Library closed before its scan ended."));
+  }
+  await Promise.all(mine.active);
+}
+
+/** The Library has closed. Opening it again starts with a gate of its own. */
+export function forgetLibraryTransfers(libraryId: string): void {
+  besideGates.delete(libraryId);
 }
 
 export function resumeLibraryTransfers(): void {

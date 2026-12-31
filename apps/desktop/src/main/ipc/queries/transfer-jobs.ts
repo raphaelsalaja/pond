@@ -1,17 +1,21 @@
 import { stat } from "node:fs/promises";
 import { shell } from "electron";
 import { z } from "zod";
-import { transferJobStore } from "../../core/transfer-jobs";
+import {
+  cancelOwnTransferJob,
+  dismissOwnTransferJob,
+  ownTransferJobs,
+} from "../../core/transfer-jobs";
 import { retryTransferJob } from "../../core/transfer-operations";
 import { query, StringParam } from "./params";
 import type { QueryHandlerMap } from "./params";
 export const transferJobsQueries = {
-  "transferJobs.list": query(z.object({}), () => transferJobStore().list()),
+  "transferJobs.list": query(z.object({}), () => ownTransferJobs()),
   "transferJobs.cancel": query(z.object({ id: StringParam }), ({ id }) =>
-    transferJobStore().cancel(id),
+    cancelOwnTransferJob(id),
   ),
   "transferJobs.dismiss": query(z.object({ id: StringParam }), ({ id }) =>
-    transferJobStore().dismiss(id),
+    dismissOwnTransferJob(id),
   ),
   "transferJobs.retry": query(z.object({ id: StringParam }), ({ id }) =>
     retryTransferJob(id),
@@ -19,7 +23,7 @@ export const transferJobsQueries = {
   "transferJobs.reveal": query(
     z.object({ path: StringParam }),
     async ({ path }) => {
-      const exported = (await transferJobStore().list()).some(
+      const exported = (await ownTransferJobs()).some(
         (job) =>
           job.status === "completed" &&
           job.request.kind.startsWith("export_") &&

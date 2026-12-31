@@ -21,6 +21,34 @@ function webUrl(line: string): string | null {
   }
 }
 
+/** One draft is kept, with the Library it was written for. Null is the first window's. */
+interface KeptDraft {
+  libraryId: string | null;
+  draft: QuickCaptureSubmit;
+}
+
+let kept: KeptDraft | null = null;
+
+/** Keeps a draft for the Library it was written for, or drops the one kept with null. */
+export function keepQuickCaptureDraft(
+  libraryId: string | null,
+  draft: QuickCaptureSubmit | null,
+): void {
+  kept = draft ? { libraryId, draft } : null;
+}
+
+/** A draft names a Folder of the Library it was written for, so it is offered there only. */
+export function keptQuickCaptureDraft(
+  libraryId: string | null,
+): QuickCaptureSubmit | null {
+  return kept?.libraryId === libraryId ? kept.draft : null;
+}
+
+/** Drops the draft written for this Library, whichever Library Quick Capture opened for last. */
+export function dropQuickCaptureDraftOf(libraryId: string | null): void {
+  if (kept?.libraryId === libraryId) kept = null;
+}
+
 /** A draft with nothing typed or added is not worth restoring over a fresh clipboard. */
 export function keepableDraft(
   input: QuickCaptureSubmit,
