@@ -22,6 +22,7 @@ import { startViewUrlSync } from "@/features/library/state/view-url";
 import type { SaveDragDataTransfer } from "@/features/saves";
 import { selection } from "@/features/saves/navigation";
 import { ToastHost } from "@/shared/components/toast-host";
+import { libraryScopedKey } from "@/shared/lib/library-scope";
 import { bridge } from "@/shared/test/pond-bridge";
 import type { QueryHandlers } from "@/shared/test/pond-bridge";
 import { FolderRail, FolderSidebar } from ".";
@@ -286,7 +287,7 @@ export function createFolderSidebarHarness() {
       fixtures = emptyFixtures();
       libraryChrome.setSidebarPanel("library");
       resetFilters();
-      localStorage.removeItem("pond:collapsed-folders");
+      localStorage.removeItem(libraryScopedKey("pond:collapsed-folders"));
       localStorage.removeItem("pond:folder-list-sort");
       bridge.use({ performHaptic: () => {}, query: sidebarQueries() });
       await folders.refresh();

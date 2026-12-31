@@ -40,6 +40,7 @@ import { CardThumb } from "@/features/saves/components/card/media";
 import { normalise, SavePatchSchema } from "@/features/saves/lib/reconcile";
 import { pool } from "@/features/saves/state/pool";
 import type { Save } from "@/features/saves/types";
+import { libraryScopedKey } from "@/shared/lib/library-scope";
 import { bridge } from "@/shared/test/pond-bridge";
 import {
   $canonicalBlockKeys,
@@ -255,7 +256,7 @@ describe("text viewer", () => {
 
   beforeEach(() => {
     pool.clear();
-    localStorage.removeItem("pond.note.locked");
+    localStorage.removeItem(libraryScopedKey("pond.note.locked"));
     written = Promise.withResolvers<string>();
     bridge.use({
       tx: async () => {},
@@ -494,7 +495,9 @@ describe("text viewer", () => {
     await chooseNoteOption("Lock Editing");
     expect(host.querySelector('input[aria-label="Title"]')).toBeNull();
     expect(host.querySelector('[contenteditable="true"]')).toBeNull();
-    expect(localStorage.getItem("pond.note.locked")).toBe('["note"]');
+    expect(localStorage.getItem(libraryScopedKey("pond.note.locked"))).toBe(
+      '["note"]',
+    );
   });
 
   it("shows the Markdown source with its frontmatter", async () => {
@@ -2065,7 +2068,7 @@ describe("note preview", () => {
 
   beforeEach(() => {
     pool.clear();
-    localStorage.removeItem("pond.note.locked");
+    localStorage.removeItem(libraryScopedKey("pond.note.locked"));
     writes = [];
     bridge.use({
       tx: async () => {},
@@ -2149,7 +2152,10 @@ describe("note preview", () => {
   it("keeps a locked Note's checklist as it is", async () => {
     const save = noteSave({ description: "- [ ] Milk" });
     pool.upsert(save);
-    localStorage.setItem("pond.note.locked", JSON.stringify([save.id]));
+    localStorage.setItem(
+      libraryScopedKey("pond.note.locked"),
+      JSON.stringify([save.id]),
+    );
     await act(async () => root.render(<NotePreview save={save} />));
     await clickChecklistItem(checklistItem(host, "Milk"), "mark");
     expect(checklistItem(host, "Milk").getAttribute("aria-checked")).toBe(

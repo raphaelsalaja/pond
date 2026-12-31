@@ -1,10 +1,14 @@
+import {
+  readLibraryStored,
+  writeLibraryStored,
+} from "@/shared/lib/library-scope";
+
 const RECENT_FOLDER_DESTINATIONS_KEY = "pond:recent-folder-destinations";
 
 export function recentFolderIds(): Array<string> {
   try {
     return (
-      localStorage
-        .getItem(RECENT_FOLDER_DESTINATIONS_KEY)
+      readLibraryStored(RECENT_FOLDER_DESTINATIONS_KEY)
         ?.split("\n")
         .filter(Boolean) ?? []
     );
@@ -18,7 +22,7 @@ export function rememberFolderDestinations(ids: ReadonlyArray<string>): void {
     return;
   }
   try {
-    localStorage.setItem(
+    writeLibraryStored(
       RECENT_FOLDER_DESTINATIONS_KEY,
       [...new Set([...ids, ...recentFolderIds()])].slice(0, 10).join("\n"),
     );

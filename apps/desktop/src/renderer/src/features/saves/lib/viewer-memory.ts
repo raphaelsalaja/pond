@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  readLibraryStored,
+  writeLibraryStored,
+} from "@/shared/lib/library-scope";
 
 const poseSchema = z.object({
   zoom: z.number().min(0.05).max(32),
@@ -26,7 +30,7 @@ function load() {
   try {
     const parsed = z
       .array(z.tuple([z.string(), entrySchema]))
-      .safeParse(JSON.parse(window.localStorage.getItem(storageKey) ?? "[]"));
+      .safeParse(JSON.parse(readLibraryStored(storageKey) ?? "[]"));
     if (parsed.success) {
       for (const [key, value] of parsed.data.slice(-200)) {
         entries.set(key, value);
@@ -47,7 +51,7 @@ function set(key: string, patch: ViewerMemory) {
     if (oldest !== undefined) entries.delete(oldest);
   }
   try {
-    window.localStorage.setItem(storageKey, JSON.stringify([...entries]));
+    writeLibraryStored(storageKey, JSON.stringify([...entries]));
   } catch {
     /** Storage can be full or blocked; the memory still applies for this session. */
   }
