@@ -11,12 +11,12 @@ import {
   readLibrary,
 } from "../core/library-handle";
 import type { LibraryHandle } from "../core/library-handle";
-import { inOpenLibrary } from "../core/open-library";
+import { inLibraryBeside, inOpenLibrary } from "../core/open-library";
 import { readAgentPrefs } from "../core/prefs";
 import { hasUserTitle } from "../core/user-metadata";
 import { outsideLibrary } from "../database/guest";
 import { libraryHost } from "../database/lifecycle";
-import { getDb } from "../db";
+import { besideLibrary, getDb } from "../db";
 import type { Db } from "../db";
 import { bulkQueries } from "../ipc/queries/bulk";
 import { foldersQueries } from "../ipc/queries/folders";
@@ -198,6 +198,20 @@ export async function visitLibrary<T>(
 }
 
 /**
+ * Reads or edits a Library a second window has open. This process holds it and has its
+ * index open, so the request runs there as that window's own calls do. It is allowed by
+ * the same switches as a Library no window has open.
+ */
+async function visitBeside<T>(
+  id: string,
+  use: LibraryUse,
+  run: () => Promise<T>,
+): Promise<T> {
+  await visitableLibrary(id, use, resolvePaths());
+  return inLibraryBeside(id, run);
+}
+
+/**
  * The operations that read and organize: Saves, Folders, saved views, tags and tag groups.
  * The same set a connected app runs in a Library that isn't open. Everything else fetches,
  * syncs, or works on files and settings that belong to the Library's own host.
@@ -223,7 +237,8 @@ export const apiRuntime: ApiRuntime = {
     await foldersQueries["folders.assign"](input);
   },
   open: inOpenLibrary,
-  visit: (id, use, run) => visitLibrary(id, use, run),
+  visit: (id, use, run) =>
+    besideLibrary(id) ? visitBeside(id, use, run) : visitLibrary(id, use, run),
   checkVisit,
   visitable: (operation) => VISITABLE.has(operation),
   async renameSave({ id, title }) {

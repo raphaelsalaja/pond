@@ -29,6 +29,7 @@ import {
   removeRecentLibrary,
 } from "../core/recent-libraries";
 import { canUndo } from "../core/undo";
+import { closeLibraryBeside, openLibraryBeside } from "../database/lifecycle";
 import { closeDb, openLibrary, setLibraryHost } from "../db";
 import { agentOperationsForQueries } from "../ipc/queries/agent-operations";
 import { bulkQueries } from "../ipc/queries/bulk";
@@ -697,6 +698,28 @@ describe.skipIf(!nativeAvailable())(
         });
       } finally {
         await allow(true);
+      }
+    });
+
+    it("edits a Library a second window has open, where a visit would find it held", async () => {
+      const beside = await openLibraryBeside(closed.paths);
+      if (!beside) throw new Error("The Library did not open beside.");
+      try {
+        const reply = await post(
+          "/note",
+          { ...note, note: "while a window has it" },
+          apiRuntime,
+        );
+        expect(reply).toMatchObject({ http: 200, status: "success" });
+        /** The window still holds it: the request ran in the window's Library and let go of nothing. */
+        expect(readHolder(holderFile(closed.paths))).toMatchObject({
+          pid: process.pid,
+          host: "app",
+        });
+        expect(beside.lost()).toBe(false);
+        expect(resolvePaths().libraryId).not.toBe(closed.id);
+      } finally {
+        closeLibraryBeside(closed.id);
       }
     });
 

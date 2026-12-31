@@ -29,6 +29,11 @@ import {
   inShownLibrary,
 } from "../core/open-library";
 import { getPrefs, setPrefs, subscribePrefs } from "../core/prefs";
+import {
+  focusedLibrary,
+  inFocusedLibrary,
+  inLibraryOf,
+} from "../core/window-library";
 import { inWindowLibrary, resolvePondSavePath } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { broadcast, broadcastEverywhere } from "../lib/broadcast";
@@ -38,11 +43,13 @@ import {
   followWindowLibrary,
   forgetWindowLibrary,
   mediaKeyOfLibrary,
+  noteLibraryWindowFocused,
   showLibraryInWindow,
 } from "../lib/window-libraries";
 import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { servePondUrl } from "../protocol";
+import { loadTrayContents } from "../tray-menu";
 import { guestLibrary, outsideLibrary } from "./guest";
 import {
   besideLibrary,
@@ -140,6 +147,16 @@ function savedIn(db: Awaited<ReturnType<typeof getDb>>): Array<string> {
     .from(saves)
     .all()
     .map((row) => row.id);
+}
+
+/** The Library what belongs to the whole app would act on now. */
+function acting(): Promise<string> {
+  return inFocusedLibrary(async () => resolvePaths().libraryId);
+}
+
+/** The Library the menu bar menu names now. */
+async function inMenuBar(): Promise<string> {
+  return (await loadTrayContents(0))[0].libraryName;
 }
 
 /** Writes the same Save's Note file into a Library's folder. */
@@ -607,6 +624,41 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       expect(await readNote("01sameid.unknown")).toBe(404);
     } finally {
       forgetWindowLibrary(7);
+    }
+  });
+
+  it("acts for the whole app on the Library whose window was focused last, and falls back to the first", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    try {
+      expect(await acting()).toBe(shown.paths.libraryId);
+
+      noteLibraryWindowFocused(7);
+      expect(await acting()).toBe("second-library");
+      expect(await inMenuBar()).toBe("Second");
+      /** An overlay stays in the Library it opened for, whichever window takes focus next. */
+      const openedFor = focusedLibrary();
+      noteLibraryWindowFocused(1);
+      expect(await acting()).toBe(shown.paths.libraryId);
+      expect(await inMenuBar()).toBe("My Pond");
+      expect(
+        await inLibraryOf(openedFor, async () => resolvePaths().libraryId),
+      ).toBe("second-library");
+
+      noteLibraryWindowFocused(7);
+      closeLibraryBeside("second-library");
+      expect(await acting()).toBe(shown.paths.libraryId);
+      await expect(
+        inLibraryOf(openedFor, async () => resolvePaths().libraryId),
+      ).rejects.toThrow("isn't open");
+
+      forgetWindowLibrary(7);
+      expect(await acting()).toBe(shown.paths.libraryId);
+    } finally {
+      forgetWindowLibrary(7);
+      noteLibraryWindowFocused(1);
     }
   });
 

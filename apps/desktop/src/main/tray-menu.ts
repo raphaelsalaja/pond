@@ -5,9 +5,9 @@ import { blankDocumentDef } from "../shared/blank-documents";
 import { resolveShortcuts } from "../shared/shortcuts";
 import { listInstalledBlankDocuments } from "./core/blank-documents";
 import { readLibraryIdentity } from "./core/library-identity";
-import { inShownLibrary } from "./core/open-library";
 import { readQueueSummary } from "./core/pipeline/queue-summary";
 import { getPrefs } from "./core/prefs";
+import { inFocusedLibrary } from "./core/window-library";
 import { getDb } from "./db";
 import { menuAccelerator } from "./lib/menu-accelerator";
 import { libraryRoot } from "./paths";
@@ -55,11 +55,11 @@ export async function buildMenu(
   };
 }
 
-/** The menu belongs to the app, so only what it shows is read inside the Library the window shows. */
+/** The menu belongs to the app, so only what it shows is read inside a Library: the one whose window was focused last. */
 export function loadTrayContents(
   inflight: number,
 ): Promise<[TrayStatusInput, Awaited<ReturnType<typeof getPrefs>> | null]> {
-  return inShownLibrary(() =>
+  return inFocusedLibrary(() =>
     Promise.all([loadTrayStatus(inflight), getPrefs().catch(() => null)]),
   );
 }
