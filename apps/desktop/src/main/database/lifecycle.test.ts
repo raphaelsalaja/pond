@@ -28,14 +28,16 @@ import {
   inOpenLibrary,
   inShownLibrary,
 } from "../core/open-library";
+import { getPrefs, setPrefs, subscribePrefs } from "../core/prefs";
+import { inWindowLibrary } from "../ipc/helpers";
+import { serializeLocationChange } from "../ipc/queries/location-change-queue";
+import { broadcast, broadcastEverywhere } from "../lib/broadcast";
 import {
   besideLibraryOfWindow,
   followWindowLibrary,
   forgetWindowLibrary,
   showLibraryInWindow,
-} from "../core/window-library";
-import { inWindowLibrary } from "../ipc/helpers";
-import { serializeLocationChange } from "../ipc/queries/location-change-queue";
+} from "../lib/window-libraries";
 import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { guestLibrary, outsideLibrary } from "./guest";
@@ -483,6 +485,75 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       expect(savedIn(shown.db)).toEqual(["a-new-window"]);
     } finally {
       forgetWindowLibrary(7);
+    }
+  });
+
+  it("tells each window of its own Library's changes, and every window of the app's", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    const sent: Array<string> = [];
+    const windows = [1, 7].map((id) => ({
+      isDestroyed: () => false,
+      webContents: {
+        id,
+        getURL: () => "pond://app/index.html",
+        send: (channel: string) => void sent.push(`${channel} to ${id}`),
+      },
+    }));
+    try {
+      await inShownLibrary(async () => broadcast("first", null, windows));
+      broadcast("no-library", null, windows);
+      await inLibraryBeside("second-library", async () =>
+        broadcast("second", null, windows),
+      );
+      broadcastEverywhere("app", null, windows);
+
+      expect(sent).toEqual([
+        "first to 1",
+        "no-library to 1",
+        "second to 7",
+        "app to 1",
+        "app to 7",
+      ]);
+    } finally {
+      forgetWindowLibrary(7);
+    }
+  });
+
+  it("keeps each Library's settings its own, and shares the app's between them", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    await inShownLibrary(() => setPrefs({ folderViews: { a: { zoom: 130 } } }));
+    const heard: Array<Awaited<ReturnType<typeof getPrefs>>> = [];
+    const told = Promise.withResolvers<void>();
+    const stop = subscribePrefs((prefs) => {
+      heard.push(prefs);
+      told.resolve();
+    });
+    try {
+      await inLibraryBeside("second-library", () =>
+        setPrefs({ folderViews: { a: { zoom: 200 } } }),
+      );
+      /** The first window's Library, its cache and its listeners saw nothing of it. */
+      expect(heard).toEqual([]);
+      expect((await inShownLibrary(getPrefs)).folderViews.a?.zoom).toBe(130);
+
+      const muted = !(await inShownLibrary(getPrefs)).viewer.videoMuted;
+      await inLibraryBeside("second-library", () =>
+        setPrefs({ viewer: { videoMuted: muted } }),
+      );
+      await told.promise;
+      expect(heard).toHaveLength(1);
+      expect(heard[0]?.viewer.videoMuted).toBe(muted);
+      expect(heard[0]?.folderViews.a?.zoom).toBe(130);
+      const second = await inLibraryBeside("second-library", getPrefs);
+      expect(second.viewer.videoMuted).toBe(muted);
+      expect(second.folderViews.a?.zoom).toBe(200);
+    } finally {
+      stop();
     }
   });
 

@@ -4,7 +4,7 @@ import { IPC } from "../../shared/constants";
 import { MachinePaceWireSchema } from "../../shared/machine-pace";
 import type { MachinePaceWire } from "../../shared/machine-pace";
 import { safeHandle } from "../ipc/helpers";
-import { broadcast } from "../lib/broadcast";
+import { broadcastEverywhere } from "../lib/broadcast";
 
 let memoryPressure: "normal" | "warning" | "critical" = "normal";
 
@@ -22,7 +22,8 @@ function readPace(): MachinePaceWire {
     : { thermal: "unknown", onBattery: false };
 }
 
-const publish = (): void => broadcast(IPC.machinePaceChanged, readPace());
+const publish = (): void =>
+  broadcastEverywhere(IPC.machinePaceChanged, readPace());
 
 const update = (next: typeof memoryPressure): void => {
   if (memoryPressure === next) {

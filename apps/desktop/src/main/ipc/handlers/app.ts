@@ -18,8 +18,8 @@ import {
   undoStep,
 } from "../../core/undo";
 import { hasUserTitle } from "../../core/user-metadata";
-import { besideLibraryOfWindow } from "../../core/window-library";
 import { openSavedFile } from "../../lib/open-saved-file";
+import { besideLibraryOfWindow } from "../../lib/window-libraries";
 import { getMainWindow } from "../../window";
 import { resolveSaveFilePath, libraryHandle } from "../helpers";
 import { takeArrival } from "../queries/library-location-runtime";

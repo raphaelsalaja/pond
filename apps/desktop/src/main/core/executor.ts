@@ -756,6 +756,8 @@ export function broadcastSyncAction(action: SyncAction): void {
     } catch (error) {
       log.warn("[pond executor] a visited Library's listener threw", error);
     }
+    /** Reaches the windows that show this Library beside the first one, if any do. */
+    broadcast(IPC.syncAction, toWireSyncAction(action));
     return;
   }
   broadcast(IPC.syncAction, toWireSyncAction(action));

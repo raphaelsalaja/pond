@@ -16,9 +16,11 @@ import type { ExternalSource } from "@pond/schema/sources";
 import { eq } from "drizzle-orm";
 import log from "electron-log/main.js";
 import { z } from "zod";
+import { IPC } from "../../shared/constants";
 import { NO_LIBRARY_ACCESS } from "../../shared/mcp-access";
-import { visitedLibrary } from "../database/guest";
+import { outsideLibrary, visitedLibrary } from "../database/guest";
 import { getGlobalDb } from "../db";
+import { broadcast } from "../lib/broadcast";
 import { createMemoCache } from "../lib/memo-cache";
 import {
   normalizeImage,
@@ -461,6 +463,20 @@ async function applyPrefs(
     shortcutChange?.rollback();
     throw error;
   }
+  if (visitedLibrary()) {
+    /**
+     * The cache and the listeners belong to the Library the first window shows. This
+     * Library's windows are told, and a change to the app's own settings is read again
+     * for the first window's Library, from outside this one.
+     */
+    broadcast(IPC.prefsChanged, merged);
+    if (Object.keys(app).length > 0) {
+      outsideLibrary(() => {
+        void reloadLibraryPrefs();
+      });
+    }
+    return merged;
+  }
   settingsCache.set({
     libraryId,
     prefs: merged,
@@ -534,7 +550,7 @@ async function writeDownloads(next: DownloadConfig): Promise<void> {
   }
   await persistDeviceDownloads(next);
   const cached = settingsCache.peek();
-  if (cached) {
+  if (cached && !visitedLibrary()) {
     settingsCache.set({ ...cached, ...readDownloadConfig(stored) });
   }
 }

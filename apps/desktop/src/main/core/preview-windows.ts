@@ -46,10 +46,13 @@ import { followInterfaceZoom } from "../lib/follow-interface-zoom";
 import { followTextSize } from "../lib/follow-text-size";
 import { openSavedFile } from "../lib/open-saved-file";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
+import {
+  followWindowLibrary,
+  forgetWindowLibrary,
+} from "../lib/window-libraries";
 import { mainWindowState } from "../window-state";
 import { copyExportFile } from "./export-files";
 import { getPrefs, setPrefs, subscribePrefs } from "./prefs";
-import { followWindowLibrary, forgetWindowLibrary } from "./window-library";
 
 interface PreviewEntry {
   window: BrowserWindow;
