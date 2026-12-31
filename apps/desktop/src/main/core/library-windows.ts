@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { closeLibraryBeside, openLibraryBeside } from "../database/lifecycle";
 import { besideLibrary } from "../db";
@@ -15,6 +15,7 @@ import { mutationsSettled } from "./executor";
 import { isLibraryBackup } from "./library-backup";
 import {
   forgetLibraryTransfers,
+  libraryTransfersRunningIn,
   stopLibraryTransfersOf,
 } from "./library-transfers";
 import { lockNotesNow } from "./note-lock/session";
@@ -90,6 +91,22 @@ function present(window: LibraryWindow): void {
 }
 
 const UNOPENED = "Couldn't open that library.";
+const STILL_IMPORTING =
+  "This Library is still finishing an import. Try again when it is done.";
+
+/** A Library closing behind a window that has gone. An import may still be ending in it. */
+interface ClosingLibrary {
+  root: string;
+  done: Promise<void>;
+}
+
+/** Whether `path` is the folder `root`, or a folder that holds it. */
+function holds(path: string, root: string): boolean {
+  if (path === "") return false;
+  if (isSamePath(path, root)) return true;
+  const within = relative(normalizeLibraryPath(path), root);
+  return within !== "" && !within.startsWith("..") && !isAbsolute(within);
+}
 
 /**
  * The windows that show a second Library. Each Library has one window at most: asking for
@@ -102,8 +119,24 @@ export function createLibraryWindows<Window extends LibraryWindow>(
   const rememberedFile = () => join(deps.appData(), "library-windows.json");
   /** The Libraries whose window is on its way, by folder. */
   const opening = new Map<string, Promise<LibraryWindowResult>>();
-  /** The Libraries closing behind a window that has gone, by id. An import may still be ending. */
-  const closing = new Map<string, Promise<void>>();
+  /** The Libraries closing behind a window that has gone, by id. */
+  const closing = new Map<string, ClosingLibrary>();
+
+  /**
+   * Settles the close of each Library still closing at, or inside, one of `paths`, before
+   * anything opens it again. A close that waits for an import can take minutes, so that
+   * one is not waited for: the answer is a message to show instead. Otherwise null.
+   */
+  async function settleClosing(
+    paths: ReadonlyArray<string>,
+  ): Promise<string | null> {
+    for (const [libraryId, pending] of closing) {
+      if (!paths.some((path) => holds(path, pending.root))) continue;
+      if (libraryTransfersRunningIn(libraryId)) return STILL_IMPORTING;
+      await pending.done;
+    }
+    return null;
+  }
 
   function shownPaths(): Array<string> {
     return [...deps.windows.keys()].flatMap((libraryId) => {
@@ -190,7 +223,8 @@ export function createLibraryWindows<Window extends LibraryWindow>(
       }
       libraryId = readLibraryId(root) ?? readOrCreateLibraryId(root);
       /** Its last window closed a moment ago: it opens again once that close has ended. */
-      await closing.get(libraryId);
+      const busy = await settleClosing([root]);
+      if (busy) return { error: busy };
       await deps.download(root);
     } catch (error) {
       return { error: error instanceof Error ? error.message : UNOPENED };
@@ -225,11 +259,12 @@ export function createLibraryWindows<Window extends LibraryWindow>(
 
   /** Closes a window's Library. Asked to open meanwhile, the Library waits for this to end. */
   function closeLibrary(libraryId: string): Promise<void> {
-    const closed = shutLibrary(libraryId).finally(() => {
-      if (closing.get(libraryId) === closed) closing.delete(libraryId);
+    const root = besideLibrary(libraryId)?.paths.libraryRoot;
+    const done = shutLibrary(libraryId).finally(() => {
+      if (closing.get(libraryId)?.done === done) closing.delete(libraryId);
     });
-    closing.set(libraryId, closed);
-    return closed;
+    if (root !== undefined) closing.set(libraryId, { root, done });
+    return done;
   }
 
   async function shutLibrary(libraryId: string): Promise<void> {
@@ -357,7 +392,9 @@ export function createLibraryWindows<Window extends LibraryWindow>(
     remember();
     window.webContents.reload();
     scanOnce(opened.libraryId);
-    await closeLibrary(current);
+    /** The Library it left closes behind it. An import still ending there is not waited for here. */
+    const left = closeLibrary(current);
+    if (!libraryTransfersRunningIn(current)) await left;
     return { ok: true, path: root };
   }
 
@@ -389,5 +426,12 @@ export function createLibraryWindows<Window extends LibraryWindow>(
     return true;
   }
 
-  return { open, switchWindow, bringForward, restore, closeIfFolderGone };
+  return {
+    open,
+    switchWindow,
+    bringForward,
+    restore,
+    closeIfFolderGone,
+    settleClosing,
+  };
 }

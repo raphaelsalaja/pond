@@ -301,13 +301,30 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
       inLibraryBeside("second", () => runLibraryTransfer(async () => "late")),
     ).rejects.toThrow("The library is changing.");
     expect(besideLibrary("second")).not.toBeNull();
-    /** Asked for again meanwhile, the Library opens once the import and the close have ended. */
-    const again = all.open(second);
+    /**
+     * Asked for again while the import ends, by either window, the Library is refused with
+     * the reason and nothing waits. The first window stays on its own Library, at work.
+     */
+    const refusal =
+      "This Library is still finishing an import. Try again when it is done.";
+    await expect(all.open(second)).resolves.toEqual({
+      ok: false,
+      error: refusal,
+    });
+    expect(await all.settleClosing([second])).toBe(refusal);
+    expect(await all.settleClosing([root])).toBe(refusal);
+    expect(await all.settleClosing([join(root, "Elsewhere.pond")])).toBeNull();
+    await expect(
+      inShownLibrary(() => executeBatch([create("still-here")])),
+    ).resolves.toHaveLength(1);
+
+    /** With the import over, a change that names the Library waits for its close and goes on. */
     go.resolve();
     await expect(importing).resolves.toHaveLength(1);
+    expect(await all.settleClosing([second])).toBeNull();
+    expect(besideLibrary("second")).toBeNull();
     await closing;
-    await expect(again).resolves.toEqual({ ok: true, path: second });
-    expect(besideLibrary("second")).not.toBeNull();
+    await expect(all.open(second)).resolves.toEqual({ ok: true, path: second });
 
     await expect(
       inLibraryBeside("second", () => runLibraryTransfer(async () => "again")),

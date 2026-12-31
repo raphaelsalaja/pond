@@ -131,6 +131,12 @@ export async function stopLibraryTransfersOf(libraryId: string): Promise<void> {
   await Promise.all(mine.active);
 }
 
+/** Whether a second window's Library has an import, export or capture that a close waits for. */
+export function libraryTransfersRunningIn(libraryId: string): boolean {
+  const mine = besideGates.get(libraryId);
+  return mine !== undefined && mine.active.size > mine.interruptible.size;
+}
+
 /** The Library has closed. Opening it again starts with a gate of its own. */
 export function forgetLibraryTransfers(libraryId: string): void {
   besideGates.delete(libraryId);
