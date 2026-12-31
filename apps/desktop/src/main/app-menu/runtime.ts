@@ -6,8 +6,9 @@ import type { MenuActionEvent, MenuActionId } from "../../shared/constants";
 import { resolveShortcuts } from "../../shared/shortcuts";
 import type { ShortcutId, ShortcutPreferences } from "../../shared/shortcuts";
 import { routeCombineImagesZoom } from "../core/combine-images-window";
-import { inShownLibrary, libraryStillOpen } from "../core/open-library";
+import { libraryStillOpen } from "../core/open-library";
 import { reconcileLibrary } from "../core/scan";
+import { inFocusedLibrary } from "../core/window-library";
 import { menuAccelerator } from "../lib/menu-accelerator";
 import { libraryRoot } from "../paths";
 import { openRemoteLibraryWindow } from "../remote-library/window";
@@ -95,7 +96,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
       deps.focusedOrMain()?.webContents.send(IPC.menuOpenSave, id);
     },
     rescanLibrary: () => {
-      void inShownLibrary(() =>
+      void inFocusedLibrary(() =>
         reconcileLibrary().catch((cause: unknown) => {
           /** Opening another Library stops this scan on purpose. */
           if (libraryStillOpen()) log.warn("[pond menu] rescan failed", cause);
@@ -106,7 +107,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
       deps.focusedOrMain()?.webContents.reload();
     },
     revealLibrary: () => {
-      void inShownLibrary(async () => libraryRoot()).then((root) =>
+      void inFocusedLibrary(async () => libraryRoot()).then((root) =>
         shell.openPath(root),
       );
     },
@@ -123,7 +124,7 @@ export function createAppMenuContext(deps: AppMenuRuntimeDeps): AppMenuContext {
 async function verifyLibrary() {
   try {
     const { verifyLibraryIntegrity } = await import("../core/library-ops");
-    await inShownLibrary(verifyLibraryIntegrity);
+    await inFocusedLibrary(verifyLibraryIntegrity);
   } catch (error) {
     log.warn("[pond menu] verify failed", error);
   }

@@ -37,6 +37,26 @@ export function forgetWindowLibrary(senderId: number): void {
   besideWindows.delete(senderId);
 }
 
+/** The Library of the Library window focused last, when that is one open beside the first. */
+let focusedBeside: string | null = null;
+
+/** Notes that a Library window took focus: the first one, or one that shows a Library open beside it. */
+export function noteLibraryWindowFocused(senderId: number): void {
+  focusedBeside = besideWindows.get(senderId) ?? null;
+}
+
+/**
+ * The Library open beside the first one whose window was focused last, or null when the
+ * first window was, or when that Library has no window left.
+ */
+export function focusedBesideLibrary(): string | null {
+  if (focusedBeside === null) return null;
+  for (const libraryId of besideWindows.values()) {
+    if (libraryId === focusedBeside) return focusedBeside;
+  }
+  return null;
+}
+
 /** The Library open beside the first one that this window shows, if it shows one. */
 export function besideLibraryOfWindow(senderId: number): string | undefined {
   return besideWindows.get(senderId);

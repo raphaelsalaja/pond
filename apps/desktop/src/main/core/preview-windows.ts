@@ -48,6 +48,7 @@ import { openSavedFile } from "../lib/open-saved-file";
 import { pondMediaHost } from "../lib/pond-url";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import {
+  besideLibraryOfWindow,
   followWindowLibrary,
   forgetWindowLibrary,
 } from "../lib/window-libraries";
@@ -227,7 +228,11 @@ async function createPreviewWindow(
     input.kind,
   );
   const prefs = await getPrefs();
-  if (generation !== libraryGeneration) throw userError("The Library changed.");
+  /** A switch in the first window closes its previews. One opened from a second window stays with that window's Library. */
+  const follows = besideLibraryOfWindow(event.sender.id) !== undefined;
+  if (!follows && generation !== libraryGeneration) {
+    throw userError("The Library changed.");
+  }
   const presentation = input.kind === "presentation";
   const options: BrowserWindowConstructorOptions = {
     title: detachedWindowTitle(target.title),
@@ -503,10 +508,18 @@ export function openPreviewWindowCount(): number {
 
 export function closePreviewWindows(): void {
   libraryGeneration++;
-  for (const entry of entries.values()) {
-    if (!entry.window.isDestroyed()) entry.window.close();
+  for (const [id, entry] of entries) {
+    if (entry.window.isDestroyed()) {
+      entries.delete(id);
+      continue;
+    }
+    /** A preview opened from a second window shows that window's Library, which is still open. */
+    if (besideLibraryOfWindow(entry.window.webContents.id) !== undefined) {
+      continue;
+    }
+    entry.window.close();
+    entries.delete(id);
   }
-  entries.clear();
 }
 
 /** Opens a preview window on a Save of the Library the calling window shows. */

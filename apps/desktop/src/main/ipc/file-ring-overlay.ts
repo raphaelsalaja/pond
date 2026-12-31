@@ -17,10 +17,10 @@ import { dropIntoFolder } from "../core/file-ring-overlay/drop";
 import type { OverlayDropDeps } from "../core/file-ring-overlay/drop";
 import { addSavesToFolder, listFolders } from "../core/folders";
 import { importFiles } from "../core/import-files";
-import { inShownLibrary } from "../core/open-library";
 import { getPrefs } from "../core/prefs";
 import { resolveSaveDrop } from "../core/save-drag-session";
 import { querySidebarCounts } from "../core/sidebar-counts";
+import { focusedLibrary, inLibraryOf } from "../core/window-library";
 import { getDb } from "../db";
 import { handleDeepLink } from "../deep-link";
 import {
@@ -29,12 +29,16 @@ import {
   resolveShellHint,
   runLibraryMenuAction,
 } from "../window";
-import { libraryHandle, safeHandle } from "./helpers";
+import { safeHandle } from "./helpers";
 import { savesImportSourceQueries } from "./queries/saves-import-sources";
 
-/** What the ring shows, read from the Library the window shows. */
+/** The Library the ring opened for: the one whose window was focused last. A drop is filed there. */
+let openedFor: string | null = null;
+
+/** What the ring shows, read from the Library whose window was focused last. */
 export function loadFileRingSnapshot(): Promise<FileRingOverlaySnapshot> {
-  return inShownLibrary(loadSnapshot);
+  openedFor = focusedLibrary();
+  return inLibraryOf(openedFor, loadSnapshot);
 }
 
 async function loadSnapshot(): Promise<FileRingOverlaySnapshot> {
@@ -119,9 +123,11 @@ export function registerFileRingOverlayIpc(): void {
     const id = overlayMenuAction(target.action);
     if (id) await runLibraryMenuAction(id);
   });
-  libraryHandle(FILE_RING_OVERLAY_IPC.drop, (event, raw) => {
+  safeHandle(FILE_RING_OVERLAY_IPC.drop, (event, raw) => {
     assertOwner(event.sender.id);
-    return dropIntoFolder(FileRingOverlayDropSchema.parse(raw), DROP_DEPS);
+    return inLibraryOf(openedFor, () =>
+      dropIntoFolder(FileRingOverlayDropSchema.parse(raw), DROP_DEPS),
+    );
   });
   safeHandle(FILE_RING_OVERLAY_IPC.dismiss, (event) => {
     assertOwner(event.sender.id);

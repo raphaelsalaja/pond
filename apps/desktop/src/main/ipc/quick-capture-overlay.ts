@@ -10,7 +10,6 @@ import type { QuickCaptureResult } from "../../shared/quick-capture-contracts";
 import { userError } from "../../shared/user-error";
 import { captures } from "../core/captures";
 import { addSavesToFolder, listFolders } from "../core/folders";
-import { inShownLibrary } from "../core/open-library";
 import { getPrefs } from "../core/prefs";
 import {
   closeQuickCapture,
@@ -31,8 +30,9 @@ import {
   quickCapturePlan,
 } from "../core/quick-capture-overlay/draft";
 import { resolveSaveDrop } from "../core/save-drag-session";
+import { focusedLibrary, inLibraryOf } from "../core/window-library";
 import { resolveShellHint } from "../window";
-import { libraryHandle, safeHandle } from "./helpers";
+import { safeHandle } from "./helpers";
 
 async function readPrefill(): Promise<string> {
   try {
@@ -43,14 +43,18 @@ async function readPrefill(): Promise<string> {
   }
 }
 
-/** The preferences and folders Quick Capture shows, read from the Library the window shows. */
+/** The Library Quick Capture opened for: the one whose window was focused last. It saves there, whichever window takes focus meanwhile. */
+let openedFor: string | null = null;
+
+/** The preferences and folders Quick Capture shows, read from the Library whose window was focused last. */
 export function loadQuickCaptureContents(): Promise<
   [
     Awaited<ReturnType<typeof getPrefs>>,
     Awaited<ReturnType<typeof listFolders>>,
   ]
 > {
-  return inShownLibrary(() => Promise.all([getPrefs(), listFolders()]));
+  openedFor = focusedLibrary();
+  return inLibraryOf(openedFor, () => Promise.all([getPrefs(), listFolders()]));
 }
 
 async function openWithSnapshot(): Promise<void> {
@@ -84,6 +88,37 @@ function assertOwner(id: number): void {
   if (!quickCaptureOwnsSender(id)) throw new Error("Not Quick Capture");
 }
 
+/** Saves what Quick Capture holds, in the Library the caller is in. */
+async function submitQuickCapture(
+  input: ReturnType<typeof QuickCaptureSubmitSchema.parse>,
+): Promise<QuickCaptureResult> {
+  if (
+    input.folderId &&
+    !(await listFolders()).some((folder) => folder.id === input.folderId)
+  ) {
+    throw userError("That folder no longer exists. Pick another folder.");
+  }
+  const plan = quickCapturePlan(
+    input,
+    randomUUID(),
+    (path) => resolveSaveDrop([path])[0] ?? null,
+  );
+  if (!plan.draft && !input.folderId) {
+    throw userError(
+      "These files are already in your Library. Pick a folder to file them.",
+    );
+  }
+  const filed = input.folderId ? plan.saveIds : [];
+  if (input.folderId && filed.length) {
+    await addSavesToFolder(input.folderId, filed);
+  }
+  if (plan.draft) {
+    await captures.accept(plan.draft);
+  }
+  keepQuickCaptureDraft(null);
+  return { count: (plan.draft?.items.length ?? 0) + filed.length };
+}
+
 export function registerQuickCaptureIpc(): void {
   safeHandle(QUICK_CAPTURE_IPC.ready, (event) => {
     assertOwner(event.sender.id);
@@ -108,38 +143,11 @@ export function registerQuickCaptureIpc(): void {
       if (!win.isDestroyed()) win.focus();
     }
   });
-  libraryHandle(
-    QUICK_CAPTURE_IPC.submit,
-    async (event, raw): Promise<QuickCaptureResult> => {
-      assertOwner(event.sender.id);
-      const input = QuickCaptureSubmitSchema.parse(raw);
-      if (
-        input.folderId &&
-        !(await listFolders()).some((folder) => folder.id === input.folderId)
-      ) {
-        throw userError("That folder no longer exists. Pick another folder.");
-      }
-      const plan = quickCapturePlan(
-        input,
-        randomUUID(),
-        (path) => resolveSaveDrop([path])[0] ?? null,
-      );
-      if (!plan.draft && !input.folderId) {
-        throw userError(
-          "These files are already in your Library. Pick a folder to file them.",
-        );
-      }
-      const filed = input.folderId ? plan.saveIds : [];
-      if (input.folderId && filed.length) {
-        await addSavesToFolder(input.folderId, filed);
-      }
-      if (plan.draft) {
-        await captures.accept(plan.draft);
-      }
-      keepQuickCaptureDraft(null);
-      return { count: (plan.draft?.items.length ?? 0) + filed.length };
-    },
-  );
+  safeHandle(QUICK_CAPTURE_IPC.submit, (event, raw) => {
+    assertOwner(event.sender.id);
+    const input = QuickCaptureSubmitSchema.parse(raw);
+    return inLibraryOf(openedFor, () => submitQuickCapture(input));
+  });
   safeHandle(QUICK_CAPTURE_IPC.drag, (event, raw) => {
     assertOwner(event.sender.id);
     setQuickCaptureDrag(QuickCaptureDragSchema.parse(raw));
