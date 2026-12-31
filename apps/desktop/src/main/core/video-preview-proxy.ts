@@ -5,6 +5,7 @@ import { join } from "node:path";
 import log from "electron-log/main.js";
 import { resolvePondSavePath } from "../ipc/helpers";
 import { VIDEO_CACHE_DIR } from "../lib/library-format";
+import { pondMediaHost } from "../lib/pond-url";
 import { killProcessTree, trackChildProcess } from "../lib/process-tree";
 import { libraryRoot } from "../paths";
 import { binariesAvailable } from "./refresh/binaries";
@@ -83,7 +84,10 @@ export async function ensureVideoPreviewProxy(
 
   const cached = await stat(destination).catch(() => null);
   if (cached?.isFile() && cached.size > 0) {
-    return { ok: true, url: `pond://${VIDEO_CACHE_HOST}/${filename}` };
+    return {
+      ok: true,
+      url: `pond://${pondMediaHost(VIDEO_CACHE_HOST)}/${filename}`,
+    };
   }
 
   let pending = inFlight.get(key);
@@ -109,7 +113,10 @@ export async function ensureVideoPreviewProxy(
       error: "Pond could not prepare a compatible video preview.",
     };
   }
-  return { ok: true, url: `pond://${VIDEO_CACHE_HOST}/${filename}` };
+  return {
+    ok: true,
+    url: `pond://${pondMediaHost(VIDEO_CACHE_HOST)}/${filename}`,
+  };
 }
 
 async function createVideoPreviewProxy(input: {

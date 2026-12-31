@@ -9,7 +9,9 @@ import {
   POND_PROTOCOL,
   RENDER_CARD_PAYLOAD_HOST,
 } from "../shared/constants";
+import { splitMediaHost } from "../shared/media-library";
 import { EXCERPTS_DIR } from "./core/excerpts/format";
+import { inLibraryBeside } from "./core/open-library";
 import { renderCardPayloadResponse } from "./core/render-card/payload-store";
 import { readLibraryMediaRange } from "./core/storage/library-media-storage";
 import { getOrCreateThumbnail, resolveCardThumbnail } from "./core/thumbnail";
@@ -19,6 +21,7 @@ import { isPathInside } from "./lib/path-identity";
 import { canonicalPondSaveId } from "./lib/pond-url";
 import { clampThumbWidth } from "./lib/thumbnail";
 import { webByteStream } from "./lib/web-stream";
+import { libraryOfMediaKey } from "./lib/window-libraries";
 import { libraryRoot, resolvePaths, saveFile } from "./paths";
 
 const ONE_YEAR_SECONDS = 31_536_000;
@@ -74,10 +77,32 @@ export function registerProtocol() {
   void net;
 }
 
-async function servePondUrl(request: Request): Promise<Response> {
+/**
+ * Serves a `pond://` file from the Library its address names: one shown beside the first
+ * window's when the host carries that Library's key, else the first window's.
+ */
+export async function servePondUrl(request: Request): Promise<Response> {
+  let libraryKey: string | null;
+  try {
+    ({ libraryKey } = splitMediaHost(new URL(request.url).hostname));
+  } catch {
+    return new Response("bad request", { status: 400 });
+  }
+  if (libraryKey === null) return servePondFile(request);
+  const libraryId = libraryOfMediaKey(libraryKey);
+  if (libraryId === null) return new Response("not found", { status: 404 });
+  try {
+    return await inLibraryBeside(libraryId, () => servePondFile(request));
+  } catch {
+    /** Its Library has closed. The first window's is never read in its place. */
+    return new Response("not found", { status: 404 });
+  }
+}
+
+async function servePondFile(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
-    const host = url.hostname;
+    const { host } = splitMediaHost(url.hostname);
     const file = decodeURIComponent(url.pathname.replace(/^\//, ""));
     if (!host || !file) {
       return new Response("bad request", { status: 400 });

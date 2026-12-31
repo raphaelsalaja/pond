@@ -19,7 +19,10 @@ import {
 } from "../../core/undo";
 import { hasUserTitle } from "../../core/user-metadata";
 import { openSavedFile } from "../../lib/open-saved-file";
-import { besideLibraryOfWindow } from "../../lib/window-libraries";
+import {
+  besideLibraryOfWindow,
+  mediaKeyOfLibrary,
+} from "../../lib/window-libraries";
 import { getMainWindow } from "../../window";
 import { resolveSaveFilePath, libraryHandle } from "../helpers";
 import { takeArrival } from "../queries/library-location-runtime";
@@ -35,6 +38,10 @@ export function registerAppHandlers(): void {
     } catch {
       event.returnValue = "unbound";
     }
+  });
+  ipcMain.on(IPC.mediaLibrary, (event) => {
+    const beside = besideLibraryOfWindow(event.sender.id);
+    event.returnValue = beside === undefined ? null : mediaKeyOfLibrary(beside);
   });
   ipcMain.on(IPC.interfaceLocale, (event) => {
     event.returnValue = getLocale();

@@ -45,6 +45,7 @@ import {
 import { followInterfaceZoom } from "../lib/follow-interface-zoom";
 import { followTextSize } from "../lib/follow-text-size";
 import { openSavedFile } from "../lib/open-saved-file";
+import { pondMediaHost } from "../lib/pond-url";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
 import {
   followWindowLibrary,
@@ -178,7 +179,7 @@ export function previewTargetForFile(input: {
   }
   return {
     title: input.title || input.file.path,
-    url: `pond://${input.saveId}/${encodeURIComponent(input.file.path).replaceAll(/%2F/gi, "/")}`,
+    url: `pond://${pondMediaHost(input.saveId)}/${encodeURIComponent(input.file.path).replaceAll(/%2F/gi, "/")}`,
     originalPath: input.file.path,
     ...profile,
   };
