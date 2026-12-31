@@ -17,6 +17,7 @@ import { sandboxAppPaths } from "../app-paths";
 import { prepareBatchJournal } from "../core/batch-journal";
 import { executeBatch, registerSyncActionListener } from "../core/executor";
 import { withFileLock } from "../core/file-lock";
+import { listFolders } from "../core/folders";
 import {
   holderFile,
   holdLibrary,
@@ -30,9 +31,11 @@ import {
 } from "../core/open-library";
 import { flushPortableMetadata } from "../core/portable-metadata";
 import { getPrefs, setPrefs, subscribePrefs } from "../core/prefs";
+import { mergeIntoShownLibrary } from "../core/transfer-operations";
 import { inWindowLibrary, resolvePondSavePath } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { broadcast, broadcastEverywhere } from "../lib/broadcast";
+import { writeBundleJson } from "../lib/library-config";
 import { pondMediaHost } from "../lib/pond-url";
 import {
   besideLibraryOfWindow,
@@ -1017,6 +1020,35 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     await serializeLocationChange(() => flushPortableMetadata());
 
     expect(existsSync(join(root, "organization.json"))).toBe(true);
+    expect(unplacedLibraryReads()).toHaveLength(before);
+  });
+
+  it("merges another Library into the shown one from a change that runs outside any Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const second = secondLibrary().libraryRoot;
+    mkdirSync(join(second, "trash"), { recursive: true });
+    writeBundleJson(join(second, "organization.json"), {
+      folders: [
+        {
+          id: "from-second",
+          parent_id: null,
+          name: "From Second",
+          color: null,
+          sort_order: 0,
+          created_at: 1,
+        },
+      ],
+      views: [],
+    });
+    const before = unplacedLibraryReads().length;
+
+    await serializeLocationChange(() => mergeIntoShownLibrary(second));
+
+    const names = await inShownLibrary(async () =>
+      (await listFolders()).map((folder) => folder.name),
+    );
+    expect(names).toContain("From Second");
     expect(unplacedLibraryReads()).toHaveLength(before);
   });
 

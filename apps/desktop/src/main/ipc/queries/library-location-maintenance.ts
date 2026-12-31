@@ -20,8 +20,7 @@ import {
   removeRecentLibrary,
   renameRecentLibrary,
 } from "../../core/recent-libraries";
-import { runTransferJob } from "../../core/transfer-jobs";
-import { mergeLibraryFrom } from "../../core/transfer-operations";
+import { mergeIntoShownLibrary } from "../../core/transfer-operations";
 import { closeDb } from "../../db";
 import { libraryRoot as libraryRootDir } from "../../paths";
 import {
@@ -59,15 +58,7 @@ export const libraryLocationMaintenanceQueries = {
       try {
         return {
           ok: true,
-          ...(await runTransferJob(
-            {
-              kind: "merge_library",
-              origin: libraryRootDir(),
-              destination: libraryRootDir(),
-              source,
-            },
-            () => mergeLibraryFrom(source),
-          )),
+          ...(await mergeIntoShownLibrary(source)),
         };
       } catch (error) {
         return {
