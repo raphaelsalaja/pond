@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readLibraryStored } from "@/shared/lib/library-scope";
 import {
   actualToSlider,
   FIT_POSE,
@@ -39,9 +40,9 @@ describe("viewer continuity", () => {
     viewerMemory.setLoop("pond://memory-a/a.jpg", null);
     expect(viewerMemory.loop("pond://memory-a/a.jpg")).toBeNull();
     expect(viewerMemory.image("missing")).toEqual(FIT_POSE);
-    expect(window.localStorage.getItem("pond:viewer-memory")).toContain(
-      "memory-a",
-    );
+    /** Kept for this window's Library, and nowhere another Library's window reads. */
+    expect(readLibraryStored("pond:viewer-memory")).toContain("memory-a");
+    expect(window.localStorage.getItem("pond:viewer-memory")).toBeNull();
   });
   it("bounds persistent viewing history", () => {
     for (let index = 0; index < 205; index += 1) {
@@ -50,7 +51,7 @@ describe("viewer continuity", () => {
     expect(viewerMemory.playback("bounded-1")).toBe(0);
     expect(viewerMemory.playback("bounded-204")).toBe(204);
     expect(
-      JSON.parse(window.localStorage.getItem("pond:viewer-memory") ?? "[]"),
+      JSON.parse(readLibraryStored("pond:viewer-memory") ?? "[]"),
     ).toHaveLength(200);
   });
 
