@@ -199,7 +199,6 @@ export async function downloadSwitchTarget(
   }
 }
 
-/** Stops a switch still waiting on iCloud Drive; the open Library stays open. */
 /**
  * Refuses a folder picked in a dialog that is the Library of another window, or lies inside
  * it, before any work stops. A folder named in the call itself was checked on the way in.
@@ -209,6 +208,7 @@ export async function refusePickedFolder(path: string): Promise<void> {
   if (refusal) throw userError(refusal);
 }
 
+/** Stops a switch still waiting on iCloud Drive; the open Library stays open. */
 export function cancelLibrarySwitch(): void {
   cloudDownload?.abort();
 }
