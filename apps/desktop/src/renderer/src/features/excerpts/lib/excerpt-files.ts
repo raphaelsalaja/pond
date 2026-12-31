@@ -1,4 +1,6 @@
 import { EXCERPT_FILES_HOST, POND_PROTOCOL } from "@shared/constants";
+import { mediaHost } from "@shared/media-library";
+import { mediaLibraryKey } from "@/shared/lib/library-scope";
 
 const SNAPSHOT_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 
@@ -13,7 +15,7 @@ export function excerptImageUrl(id: string, src: string): string | null {
   const name = decodedName(src.slice(prefix.length));
   if (name === null) return null;
   if (!SNAPSHOT_FILE.test(name) || name.includes("..")) return null;
-  return `${POND_PROTOCOL}://${EXCERPT_FILES_HOST}/${id}.files/${name}`;
+  return `${POND_PROTOCOL}://${mediaHost(EXCERPT_FILES_HOST, mediaLibraryKey())}/${id}.files/${name}`;
 }
 
 function decodedName(name: string): string | null {

@@ -8,6 +8,15 @@ function activeLibraryId(): string {
   }
 }
 
+/** The key this window's `pond://` file addresses carry, when it shows a Library open beside the first one. */
+export function mediaLibraryKey(): string | null {
+  try {
+    return window.pond.mediaLibrary();
+  } catch {
+    return null;
+  }
+}
+
 export function libraryScopedKey(base: string): string {
   return `${base}:${activeLibraryId()}`;
 }

@@ -13,6 +13,21 @@ function file(path: string, sha256 = ""): SaveFile {
   return { kind: "image", path, sha256, size: 10 };
 }
 
+describe("a window that shows a Library open beside the first one", () => {
+  it("names its Library in each file address, so the file is read from it", () => {
+    expect(pondFileUrl("01ABC", "a b.png", "b1")).toBe(
+      "pond://01ABC.b1/a%20b.png",
+    );
+    expect(buildPondUrl("01ABC", file("a.png", "0123456789abcdef"), "b1")).toBe(
+      "pond://01ABC.b1/a.png?v=0123456789ab",
+    );
+  });
+
+  it("leaves the first window's addresses as they were", () => {
+    expect(pondFileUrl("01ABC", "a.png", null)).toBe("pond://01ABC/a.png");
+  });
+});
+
 describe("pondFileUrl", () => {
   it("encodes spaces so the pond protocol keeps one path segment", () => {
     expect(

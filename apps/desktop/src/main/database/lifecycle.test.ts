@@ -29,17 +29,20 @@ import {
   inShownLibrary,
 } from "../core/open-library";
 import { getPrefs, setPrefs, subscribePrefs } from "../core/prefs";
-import { inWindowLibrary } from "../ipc/helpers";
+import { inWindowLibrary, resolvePondSavePath } from "../ipc/helpers";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
 import { broadcast, broadcastEverywhere } from "../lib/broadcast";
+import { pondMediaHost } from "../lib/pond-url";
 import {
   besideLibraryOfWindow,
   followWindowLibrary,
   forgetWindowLibrary,
+  mediaKeyOfLibrary,
   showLibraryInWindow,
 } from "../lib/window-libraries";
 import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
+import { servePondUrl } from "../protocol";
 import { guestLibrary, outsideLibrary } from "./guest";
 import {
   besideLibrary,
@@ -137,6 +140,19 @@ function savedIn(db: Awaited<ReturnType<typeof getDb>>): Array<string> {
     .from(saves)
     .all()
     .map((row) => row.id);
+}
+
+/** Writes the same Save's Note file into a Library's folder. */
+function putNote(savesDir: string, text: string): void {
+  const folder = join(savesDir, "01SAMEID.info");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "note.txt"), text);
+}
+
+/** What a page gets for that Note file from the `pond://` host it asks. */
+async function readNote(host: string): Promise<string | number> {
+  const response = await servePondUrl(new Request(`pond://${host}/note.txt`));
+  return response.ok ? response.text() : response.status;
 }
 
 describe.skipIf(!nativeAvailable())("opening a Library", () => {
@@ -554,6 +570,43 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       expect(second.folderViews.a?.zoom).toBe(200);
     } finally {
       stop();
+    }
+  });
+
+  it("serves a window's files from the Library that window shows", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    showLibraryInWindow(7, "second-library");
+    const key = mediaKeyOfLibrary("second-library");
+    putNote(shown.paths.savesDir, "from the first");
+    putNote(second.paths.savesDir, "from the second");
+    try {
+      expect(await readNote("01sameid")).toBe("from the first");
+      expect(await readNote(`01sameid.${key}`)).toBe("from the second");
+      expect(
+        await inLibraryBeside("second-library", async () =>
+          pondMediaHost("01SAMEID"),
+        ),
+      ).toBe(`01SAMEID.${key}`);
+      expect(await inShownLibrary(async () => pondMediaHost("01SAMEID"))).toBe(
+        "01SAMEID",
+      );
+      expect(
+        await inLibraryBeside("second-library", async () =>
+          resolvePondSavePath(`pond://01sameid.${key}/note.txt`),
+        ),
+      ).toEqual({
+        saveId: "01SAMEID",
+        path: join(second.paths.savesDir, "01SAMEID.info", "note.txt"),
+      });
+
+      closeLibraryBeside("second-library");
+      expect(await readNote(`01sameid.${key}`)).toBe(404);
+      expect(await readNote("01sameid.unknown")).toBe(404);
+    } finally {
+      forgetWindowLibrary(7);
     }
   });
 
