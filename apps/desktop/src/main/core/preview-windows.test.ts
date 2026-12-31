@@ -2,6 +2,7 @@ import type { PreviewWindowState } from "@shared/preview-window-contracts";
 import { describe, expect, it } from "vitest";
 import {
   buildPreviewContextMenuItems,
+  previewNeighborAsks,
   previewTargetForFile,
 } from "./preview-windows";
 
@@ -56,6 +57,46 @@ describe("preview context menu", () => {
     expect(fit).toMatchObject({ checked: true });
     expect(actual).toMatchObject({ checked: false });
     expect(pinned).toMatchObject({ checked: true });
+  });
+});
+
+/** A Library window's page, open or closed. */
+function page(closed = false) {
+  return { isDestroyed: () => closed, send: () => undefined };
+}
+
+describe("preview neighbors", () => {
+  it("asks the window that opened the preview, never the first window for a second window's Library", () => {
+    const first = page();
+    const second = page();
+    expect(
+      previewNeighborAsks({ opener: second, first, fromSecondWindow: true }),
+    ).toBe(second);
+    expect(
+      previewNeighborAsks({
+        opener: page(true),
+        first,
+        fromSecondWindow: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("falls back to the first window for a preview of its own Library", () => {
+    const first = page();
+    expect(
+      previewNeighborAsks({
+        opener: page(true),
+        first,
+        fromSecondWindow: false,
+      }),
+    ).toBe(first);
+    expect(
+      previewNeighborAsks({
+        opener: page(true),
+        first: page(true),
+        fromSecondWindow: false,
+      }),
+    ).toBeNull();
   });
 });
 

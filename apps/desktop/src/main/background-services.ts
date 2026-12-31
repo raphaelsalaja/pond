@@ -71,7 +71,7 @@ import { runtimeControls } from "./runtime";
 import { startScheduledFetching } from "./scheduled-fetching";
 import { queueTrayRefresh } from "./tray";
 import { updateInstallsOnQuit } from "./updater";
-import { getMainWindow, initTray, summonMainWindow } from "./window";
+import { focusedLibraryWindow, initTray, openCommandWindow } from "./window";
 
 const SERVER_CLOSE_MS = 3000;
 
@@ -240,11 +240,12 @@ async function registerSummonHotkey() {
     {
       "app.summon": run(async () => {
         const { shortcuts } = await getPrefs();
-        const win = getMainWindow();
+        /** The shortcut is for the Library window in use: the one with the keyboard, else the one focused last. */
+        const win = focusedLibraryWindow();
         if (
           summonShortcutTarget(
             shortcuts.overrides,
-            Boolean(win && !win.isDestroyed() && win.isFocused()),
+            win !== null,
             process.platform === "darwin",
           ) === "renderer"
         ) {
@@ -254,7 +255,7 @@ async function registerSummonHotkey() {
           );
           return;
         }
-        await summonMainWindow();
+        await openCommandWindow();
       }),
       "app.file-ring": run(toggleFileRing),
       "app.quick-capture": run(toggleQuickCapture),

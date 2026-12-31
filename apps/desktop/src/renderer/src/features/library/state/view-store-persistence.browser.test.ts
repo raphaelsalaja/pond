@@ -48,6 +48,19 @@ describe("filter persistence", () => {
     expect(takeLegacyFilters()).toBeNull();
   });
 
+  it("hands filters kept before each Library had its own to one Library only", () => {
+    const legacy = {
+      rows: [{ field: "type", operator: "eq", value: "video" }],
+      combinator: "and",
+      semanticQuery: null,
+    };
+    localStorage.setItem("pond.filterRules", JSON.stringify(legacy));
+
+    expect(takeLegacyFilters()).toEqual(legacy);
+    /** The next Library to open reads its own key first, then this one: it must find nothing. */
+    expect(localStorage.getItem("pond.filterRules")).toBeNull();
+  });
+
   it("does not carry a saved view's rules into the next session", () => {
     applySavedView({
       id: "view-1",

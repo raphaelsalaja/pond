@@ -9,7 +9,11 @@ import type {
 } from "../../../shared/library-switch-contracts";
 import { peekRect, ZOOM_MS } from "../../../shared/library-zoom";
 import type { LibraryArrival } from "../../../shared/library-zoom";
-import { hasActiveMessages, stopAllMessages } from "../../core/agent/chat";
+import {
+  anyActiveMessages,
+  hasActiveMessages,
+  stopAllMessages,
+} from "../../core/agent/chat";
 import { fishMcp } from "../../core/agent/fish-mcp/live";
 import { startAutoImport, stopAutoImport } from "../../core/auto-import";
 import { captures } from "../../core/captures";
@@ -24,7 +28,8 @@ import {
   resumeLibraryTransfers,
   stopLibraryTransfers,
 } from "../../core/library-transfers";
-import { lockNotesNow } from "../../core/note-lock/session";
+import { lockFirstWindowNotes } from "../../core/note-lock/session";
+import { overlayLibrary } from "../../core/overlay-libraries";
 import { downloadActivity } from "../../core/pipeline/download-activity";
 import { createLibraryWorkCoordinator } from "../../core/pipeline/library-work-coordinator";
 import type { LibraryWorkSuspension } from "../../core/pipeline/library-work-coordinator";
@@ -147,8 +152,8 @@ export function announceLibrarySwitch(event: LibrarySwitchEvent): void {
     event.phase === "failed"
       ? null
       : { since: onScreen?.since ?? Date.now(), library: event.library };
-  /** A Library Lock Key opens only its own Library's Notes. */
-  lockNotesNow();
+  /** A Library Lock Key opens only its own Library's Notes. A second window's Library keeps its own. */
+  lockFirstWindowNotes();
   broadcast(IPC.librarySwitch, event);
 }
 
@@ -216,9 +221,12 @@ export async function reopenLibrary(): Promise<void> {
   log.info("[pond library-ops] opening library in place");
   closePreviewWindows();
   closeCombineImagesWindow();
-  closeFileRingOverlay();
-  closeQuickCapture();
-  keepQuickCaptureDraft(null);
+  /** An overlay open for a second window's Library stays, with its draft. */
+  if (overlayLibrary("fileRing") === null) closeFileRingOverlay();
+  if (overlayLibrary("quickCapture") === null) {
+    closeQuickCapture();
+    keepQuickCaptureDraft(null);
+  }
   stopLibraryBackgroundWork();
   stopStorageWatcher();
   libraryHealthService.cancel();
@@ -227,11 +235,14 @@ export async function reopenLibrary(): Promise<void> {
   await Promise.all([
     settle(() => inFlight.size === 0),
     settle(() => !hasActiveMessages()),
-    fishMcp
-      .closeAll()
-      .catch((cause: unknown) =>
-        log.warn("[pond library-ops] fish MCP close failed", cause),
-      ),
+    /** Every chat shares these connections, so they stay up for a reply in a second window. */
+    anyActiveMessages()
+      ? Promise.resolve()
+      : fishMcp
+          .closeAll()
+          .catch((cause: unknown) =>
+            log.warn("[pond library-ops] fish MCP close failed", cause),
+          ),
   ]);
 
   downloadActivity.reset();

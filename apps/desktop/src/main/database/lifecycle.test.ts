@@ -13,6 +13,7 @@ import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IPC } from "../../shared/constants";
 import { sandboxAppPaths } from "../app-paths";
 import { prepareBatchJournal } from "../core/batch-journal";
 import {
@@ -29,18 +30,50 @@ import {
   writeLockFile,
 } from "../core/library-holder";
 import {
+  resumeLibraryTransfers,
+  runLibraryTransfer,
+  stopLibraryTransfers,
+} from "../core/library-transfers";
+import {
+  createLockPassword,
+  currentLibraryKey,
+  lockAllNotes,
+  lockFirstWindowNotes,
+  onNoteLockChange,
+  unlockWithPassword,
+} from "../core/note-lock/session";
+import {
   inLibraryBeside,
   inOpenLibrary,
   inShownLibrary,
 } from "../core/open-library";
-import { getPrefs, setPrefs, subscribePrefs } from "../core/prefs";
+import {
+  getPrefs,
+  getVideoDownloadPrefs,
+  invalidatePrefs,
+  setPrefs,
+  setVideoDownloadPrefs,
+  subscribePrefs,
+} from "../core/prefs";
+import { rememberSaveDrag, resolveSaveDrop } from "../core/save-drag-session";
+import {
+  canUndo,
+  clearUndoHistory,
+  forgetUndoHistory,
+  recordForUndo,
+} from "../core/undo";
 import {
   focusedLibrary,
   inFocusedLibrary,
   inLibraryOf,
 } from "../core/window-library";
 import { inWindowLibrary, resolvePondSavePath } from "../ipc/helpers";
+import { answerQuery } from "../ipc/queries";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
+import {
+  refuseChannelInSecondWindow,
+  refuseQueryInSecondWindow,
+} from "../ipc/second-window-access";
 import { broadcast, broadcastEverywhere } from "../lib/broadcast";
 import { pondMediaHost } from "../lib/pond-url";
 import {
@@ -55,7 +88,7 @@ import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { servePondUrl } from "../protocol";
 import { loadTrayContents } from "../tray-menu";
-import { guestLibrary, outsideLibrary } from "./guest";
+import { guestLibrary, outsideLibrary, visitedLibrary } from "./guest";
 import {
   besideLibrary,
   closeDb,
@@ -144,6 +177,22 @@ async function placedInTheApp() {
 
 async function onlyOneLibrary() {
   return getDb();
+}
+
+/** Whether locked Notes are open in the first window's Library and in the second window's. */
+function notesOpen(): Promise<[boolean, boolean]> {
+  return Promise.all([
+    inShownLibrary(async () => currentLibraryKey() !== null),
+    inLibraryBeside("second-library", async () => currentLibraryKey() !== null),
+  ]);
+}
+
+async function autoDownload(): Promise<boolean> {
+  return (await getVideoDownloadPrefs()).autoDownload;
+}
+
+async function dropped(): Promise<Array<string>> {
+  return resolveSaveDrop(["/second/dragged.png"]);
 }
 
 function savedIn(
@@ -521,9 +570,195 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       );
       expect(savedIn(shown.db)).toEqual([]);
 
+      /** A page's id is never used again, so a late call from the closed window fails for good. */
       forgetWindowLibrary(7);
-      await add({ sender: { id: 7 } }, "a-new-window");
-      expect(savedIn(shown.db)).toEqual(["a-new-window"]);
+      await expect(add({ sender: { id: 7 } }, "late")).rejects.toThrow(
+        "That window has closed.",
+      );
+      expect(savedIn(shown.db)).toEqual([]);
+    } finally {
+      forgetWindowLibrary(7);
+    }
+  });
+
+  it("keeps a call in the Library its window showed when it was made, whatever the window does next", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    const loaded = Promise.withResolvers<void>();
+
+    /** The registry is still loading when the window closes. */
+    const asked = answerQuery(
+      { sender: { id: 7 } },
+      "saves.create",
+      undefined,
+      async () => {
+        await loaded.promise;
+        return async () => executeBatch([create("asked-before-it-closed")]);
+      },
+    );
+    forgetWindowLibrary(7);
+    loaded.resolve();
+
+    await expect(asked).resolves.toHaveLength(1);
+    expect(savedIn(second?.db)).toEqual(["asked-before-it-closed"]);
+    expect(savedIn(shown.db)).toEqual([]);
+  });
+
+  it("takes a second window's Library back in that Library, while the first window is switching", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    const server = await holdLibrary(holderFile(second.paths), "server", {
+      force: true,
+    });
+    if (!server.held) throw new Error("The server could not take the Library.");
+    server.release();
+
+    /** The first window's writes are held, as they are halfway through a switch. */
+    await suspendMutations();
+    try {
+      expect(await retakeLostLibrary("second-library")).toBe("retaken");
+    } finally {
+      resumeMutations();
+    }
+    await inLibraryBeside("second-library", () =>
+      executeBatch([create("after-taking-back")]),
+    );
+    expect(savedIn(second.db)).toEqual(["after-taking-back"]);
+  });
+
+  it("keeps each Library's locked Notes open on its own, and closes them all when the computer locks", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    const password = "correct horse battery";
+    const heard: Array<string> = [];
+    let waiting: { count: number; done: () => void } | null = null;
+    const until = (count: number): Promise<void> => {
+      if (heard.length >= count) return Promise.resolve();
+      const reached = Promise.withResolvers<void>();
+      waiting = { count, done: reached.resolve };
+      return reached.promise;
+    };
+    const stop = onNoteLockChange((status) => {
+      heard.push(
+        `${visitedLibrary()?.library.id ?? "first"}:${status.unlocked}`,
+      );
+      if (waiting && heard.length >= waiting.count) waiting.done();
+    });
+    try {
+      await inShownLibrary(() => createLockPassword(password));
+      await inLibraryBeside("second-library", () =>
+        createLockPassword(password),
+      );
+      await until(2);
+      /** A check in either window leaves the other's Notes open. */
+      expect(await notesOpen()).toEqual([true, true]);
+
+      /** The first window changing Library closes its own only. */
+      lockFirstWindowNotes();
+      await until(3);
+      expect(await notesOpen()).toEqual([false, true]);
+
+      await inShownLibrary(() => unlockWithPassword(password));
+      await until(4);
+      lockAllNotes();
+      await until(6);
+      expect(await notesOpen()).toEqual([false, false]);
+      /** Each Library's windows hear of their own. */
+      expect(heard.slice(4).toSorted()).toEqual([
+        "first:false",
+        "second-library:false",
+      ]);
+    } finally {
+      stop();
+      lockAllNotes();
+    }
+  });
+
+  it("keeps each Library's download settings its own, and this computer's copy the first window's", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+
+    await inLibraryBeside("second-library", () =>
+      setVideoDownloadPrefs({ autoDownload: true }),
+    );
+    /** The copy the first window's Library is seeded from is untouched. */
+    invalidatePrefs();
+    expect(await inShownLibrary(autoDownload)).toBe(false);
+    await inShownLibrary(() => setVideoDownloadPrefs({ autoDownload: false }));
+
+    /** The second window reads its Library's own, not this computer's copy. */
+    expect(await inLibraryBeside("second-library", autoDownload)).toBe(true);
+  });
+
+  it("leaves a second window's Undo, transfers and drags alone when the first window changes Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    try {
+      await inLibraryBeside("second-library", async () => {
+        recordForUndo(create("in-second"));
+      });
+      await inShownLibrary(async () => {
+        recordForUndo(create("in-first"));
+      });
+      await stopLibraryTransfers();
+      clearUndoHistory();
+
+      expect(await inShownLibrary(async () => canUndo())).toBe(false);
+      expect(
+        await inLibraryBeside("second-library", async () => canUndo()),
+      ).toBe(true);
+      await expect(
+        inLibraryBeside("second-library", () =>
+          runLibraryTransfer(async () => "imported"),
+        ),
+      ).resolves.toBe("imported");
+      await expect(
+        inShownLibrary(() => runLibraryTransfer(async () => "imported")),
+      ).rejects.toThrow("The library is changing.");
+
+      /** Saves dragged out of one Library are files to import in the other. */
+      await inLibraryBeside("second-library", async () =>
+        rememberSaveDrag([{ id: "dragged", path: "/second/dragged.png" }]),
+      );
+      expect(await inShownLibrary(dropped)).toEqual([]);
+      expect(await inLibraryBeside("second-library", dropped)).toEqual([
+        "dragged",
+      ]);
+    } finally {
+      resumeLibraryTransfers();
+      forgetUndoHistory("second-library");
+      clearUndoHistory();
+    }
+  });
+
+  it("refuses in a second window what drives the first window's background work", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    try {
+      const refused = "This works in Pond's first window.";
+      expect(() => refuseQueryInSecondWindow(7, "librarySync.create")).toThrow(
+        refused,
+      );
+      expect(() => refuseQueryInSecondWindow(7, "autoImport.set")).toThrow(
+        refused,
+      );
+      expect(() => refuseChannelInSecondWindow(7, IPC.syncRunAll)).toThrow(
+        refused,
+      );
+      /** Reading and editing its own Library stays open to it, and the first window loses nothing. */
+      refuseQueryInSecondWindow(7, "settings.getPrefs");
+      refuseQueryInSecondWindow(1, "librarySync.create");
+      refuseChannelInSecondWindow(1, IPC.syncRunAll);
+      refuseChannelInSecondWindow(7, IPC.tx);
     } finally {
       forgetWindowLibrary(7);
     }

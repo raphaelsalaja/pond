@@ -3,6 +3,7 @@ import { readdir, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import log from "electron-log/main.js";
 import pLimit from "p-limit";
+import { visitedLibrary } from "../database/guest";
 import { isLibrarySidecar } from "../lib/library-sidecars";
 import { createMemoCache } from "../lib/memo-cache";
 import { libraryRoot, savesRoot, thumbnailCacheRoot } from "../paths";
@@ -58,6 +59,8 @@ export function measureDirectory(dir: string): Promise<number> {
 }
 
 export async function getStorageSnapshot(): Promise<StorageSnapshot> {
+  /** The cache holds the first window's Library, so another Library is measured afresh. */
+  if (visitedLibrary()) return computeSnapshot();
   return snapshotCache.get();
 }
 

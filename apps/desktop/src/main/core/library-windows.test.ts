@@ -27,7 +27,7 @@ import {
 } from "../lib/window-libraries";
 import { invalidatePaths, resolvePaths } from "../paths";
 import { executeBatch } from "./executor";
-import { holderFile, holdLibrary } from "./library-holder";
+import { holderFile, holdLibrary, writeLockFile } from "./library-holder";
 import { createLibraryWindows } from "./library-windows";
 import type { LibraryWindow } from "./library-windows";
 import { inLibraryBeside, inShownLibrary } from "./open-library";
@@ -57,6 +57,13 @@ function create(id: string): Transaction {
   };
 }
 
+interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** A window as the app sees one, which records what was done to it. */
 function windowFor(contentsId: number) {
   const done: Array<string> = [];
@@ -80,7 +87,12 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
   let root = "";
   let appData = "";
   let nextContentsId = 0;
-  let opened: Array<{ libraryId: string; done: Array<string> }> = [];
+  let opened: Array<{
+    libraryId: string;
+    done: Array<string>;
+    bounds: Bounds | null;
+  }> = [];
+  let moved: ((libraryId: string, bounds: Bounds) => void) | null = null;
   let firstShown = 0;
   let quitting = false;
   let closed: ((libraryId: string) => Promise<void>) | null = null;
@@ -98,13 +110,14 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
       appData: () => appData,
       shownRoot: () => join(root, "Open.pond"),
       windows,
-      openWindow: async (libraryId, onClosed) => {
+      openWindow: async (libraryId, place) => {
         nextContentsId += 1;
         const { window, done } = windowFor(nextContentsId);
         showLibraryInWindow(nextContentsId, libraryId);
         windows.set(libraryId, window);
-        opened.push({ libraryId, done });
-        closed = onClosed;
+        opened.push({ libraryId, done, bounds: place.bounds });
+        closed = place.onClosed;
+        moved = place.onMoved;
         return window;
       },
       showFirstWindow: () => {
@@ -113,6 +126,7 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
       download: async () => {},
       scan: async () => {},
       closePreviews: () => {},
+      stopMessages: async () => {},
       quitting: () => quitting,
       warn: () => {},
     });
@@ -139,6 +153,7 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
     opened = [];
     firstShown = 0;
     quitting = false;
+    moved = null;
     windows.clear();
   });
   afterEach(async () => {
@@ -246,11 +261,19 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
     expect(remembered()).toEqual([second]);
     expect(besideLibrary("third")).toBeNull();
 
+    /** Quitting takes no write lock: one held elsewhere is not waited for, and none is left behind. */
+    const lock = writeLockFile({
+      indexesDir: join(appData, "indexes"),
+      libraryId: "second",
+    });
+    writeFileSync(lock, `${process.pid} held-elsewhere`);
     quitting = true;
     windows.delete("second");
     await closed?.("second");
     expect(remembered()).toEqual([second]);
     expect(besideLibrary("second")).toBeNull();
+    expect(readFileSync(lock, "utf8")).toBe(`${process.pid} held-elsewhere`);
+    rmSync(lock);
   });
 
   it("reopens the remembered windows, skipping a Library that is gone or in use elsewhere", async () => {
@@ -275,6 +298,27 @@ describe.skipIf(!nativeAvailable())("a second Library's window", () => {
     } finally {
       elsewhere.release();
     }
+  });
+
+  it("reopens a second window where it was left, and where it stayed through a switch", async () => {
+    const second = libraryAt("Second", "second");
+    const third = libraryAt("Third", "third");
+    const place = { x: 300, y: 200, width: 900, height: 700 };
+    const all = libraryWindows();
+    await all.open(second);
+    expect(opened[0]?.bounds).toBeNull();
+
+    moved?.("second", place);
+    await all.switchWindow(1, third);
+    quitting = true;
+    windows.delete("third");
+    await closed?.("third");
+
+    quitting = false;
+    await libraryWindows().restore();
+    expect(opened[1]).toMatchObject({ libraryId: "third", bounds: place });
+    await libraryWindows().open(second);
+    expect(opened[2]).toMatchObject({ libraryId: "second", bounds: place });
   });
 
   it("closes the window of a Library whose folder is gone", async () => {

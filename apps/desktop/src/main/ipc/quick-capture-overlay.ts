@@ -10,6 +10,7 @@ import type { QuickCaptureResult } from "../../shared/quick-capture-contracts";
 import { userError } from "../../shared/user-error";
 import { captures } from "../core/captures";
 import { addSavesToFolder, listFolders } from "../core/folders";
+import { noteOverlayLibrary } from "../core/overlay-libraries";
 import { getPrefs } from "../core/prefs";
 import {
   closeQuickCapture,
@@ -45,6 +46,8 @@ async function readPrefill(): Promise<string> {
 
 /** The Library Quick Capture opened for: the one whose window was focused last. It saves there, whichever window takes focus meanwhile. */
 let openedFor: string | null = null;
+/** The Library the kept draft was written for. */
+let draftFor: string | null = null;
 
 /** The preferences and folders Quick Capture shows, read from the Library whose window was focused last. */
 export function loadQuickCaptureContents(): Promise<
@@ -54,6 +57,7 @@ export function loadQuickCaptureContents(): Promise<
   ]
 > {
   openedFor = focusedLibrary();
+  noteOverlayLibrary("quickCapture", openedFor);
   return inLibraryOf(openedFor, () => Promise.all([getPrefs(), listFolders()]));
 }
 
@@ -63,7 +67,8 @@ async function openWithSnapshot(): Promise<void> {
     loadQuickCaptureContents(),
     resolveShellHint(),
   ]);
-  const draft = keptQuickCaptureDraft();
+  /** A draft names a Folder of the Library it was written for, so it is offered there only. */
+  const draft = draftFor === openedFor ? keptQuickCaptureDraft() : null;
   await openQuickCapture({
     clipboard: draft ? "" : await readPrefill(),
     draft,
@@ -154,6 +159,7 @@ export function registerQuickCaptureIpc(): void {
   });
   safeHandle(QUICK_CAPTURE_IPC.keep, (event, raw) => {
     assertOwner(event.sender.id);
+    draftFor = openedFor;
     keepQuickCaptureDraft(keepableDraft(QuickCaptureSubmitSchema.parse(raw)));
   });
   safeHandle(QUICK_CAPTURE_IPC.dismiss, (event) => {

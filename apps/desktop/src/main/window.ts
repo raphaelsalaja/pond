@@ -173,20 +173,31 @@ export function createSecondWindow(
   );
 }
 
+interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface SecondWindowEvents {
   onClosed: (libraryId: string) => void;
   onFocused: (libraryId: string) => void;
+  /** Where the window was when this Library last had one, if it had. */
+  bounds: WindowBounds | null;
+  /** The window was moved or resized. Its place is kept apart from the first window's. */
+  onMoved: (libraryId: string, bounds: WindowBounds) => void;
 }
 
 /** A second window opens a little down and right of the first, so neither hides the other. */
 const CASCADE_OFFSET = 28;
 
-function cascadedBounds(): { x: number; y: number } | null {
+function cascadedBounds(): WindowBounds | null {
   const first = mainWindowState.current;
   if (!first || first.isDestroyed()) return null;
-  const { x, y } = first.getBounds();
+  const { x, y, width, height } = first.getBounds();
   const step = CASCADE_OFFSET * (secondWindows.size + 1);
-  return { x: x + step, y: y + step };
+  return { x: x + step, y: y + step, width, height };
 }
 
 async function buildLibraryWindow(
@@ -196,9 +207,15 @@ async function buildLibraryWindow(
 
   const shellHint = await resolveShellHint();
   const prefs = await getPrefs().catch(() => null);
-  const restored = usableWindowBounds(
-    prefs?.window.restorePosition ? (prefs.window.bounds ?? null) : null,
-  );
+  /**
+   * The first window's place is kept in the app's settings. A second window has its own,
+   * kept with the windows to reopen, and without one opens the size of the first, a
+   * little down and right of it.
+   */
+  const kept = second ? second.bounds : (prefs?.window.bounds ?? null);
+  const restored =
+    usableWindowBounds(prefs?.window.restorePosition ? kept : null) ??
+    (second ? usableWindowBounds(cascadedBounds()) : null);
 
   const themedBackground =
     shellHint.background ||
@@ -215,8 +232,8 @@ async function buildLibraryWindow(
   const options: BrowserWindowConstructorOptions = {
     width: restored?.width ?? 1280,
     height: restored?.height ?? 800,
-    x: restored?.x ?? (second ? cascadedBounds()?.x : undefined),
-    y: restored?.y ?? (second ? cascadedBounds()?.y : undefined),
+    x: restored?.x,
+    y: restored?.y,
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
     show: false,
@@ -328,9 +345,15 @@ async function buildLibraryWindow(
       if (!b) {
         return;
       }
-      void inItsLibrary(() => setPrefs({ window: { bounds: b } })).catch(
-        (cause: unknown) =>
-          log.warn("[pond] persist window bounds failed", cause),
+      if (second) {
+        second.onMoved(
+          besideLibraryOfWindow(contentsId) ?? second.libraryId,
+          b,
+        );
+        return;
+      }
+      void setPrefs({ window: { bounds: b } }).catch((cause: unknown) =>
+        log.warn("[pond] persist window bounds failed", cause),
       );
     }, 400);
   };
@@ -518,11 +541,12 @@ function focusedOrMain(): BrowserWindow | null {
   return target;
 }
 
-export async function summonMainWindow(): Promise<void> {
-  const win = await ensureMainWindow();
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+/** The Library window that has the keyboard now: the first, or one that shows a second Library. */
+export function focusedLibraryWindow(): BrowserWindow | null {
+  const windows = [mainWindowState.current, ...secondWindows.values()];
+  return (
+    windows.find((win) => win && !win.isDestroyed() && win.isFocused()) ?? null
+  );
 }
 
 export async function runLibraryMenuAction(id: MenuActionId): Promise<void> {

@@ -17,6 +17,7 @@ import { labelWork } from "../lib/main-thread-work";
 import { canonicalPondSaveId } from "../lib/pond-url";
 import { isPondPageUrl } from "../lib/trusted-url";
 import { saveFile, savesRoot } from "../paths";
+import { refuseChannelInSecondWindow } from "./second-window-access";
 import { toWireSave } from "./wire";
 
 export function isTrustedSender(event: {
@@ -74,7 +75,15 @@ export function libraryHandle<Args extends Array<unknown>, R>(
   handler: (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<R>,
   bus: IpcMain = electron.ipcMain,
 ): void {
-  safeHandle(channel, inWindowLibrary(handler), bus);
+  const inLibrary = inWindowLibrary(handler);
+  safeHandle(
+    channel,
+    (event, ...args: Args) => {
+      refuseChannelInSecondWindow(event.sender.id, channel);
+      return inLibrary(event, ...args);
+    },
+    bus,
+  );
 }
 
 type SaveFileRef = { kind: string; path: string };

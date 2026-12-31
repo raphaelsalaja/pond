@@ -27,8 +27,9 @@ import { DEFAULT_FISH_ID } from "../../../shared/fish-contracts";
 import type { Fish } from "../../../shared/fish-contracts";
 import { displayName } from "../../../shared/provider-models";
 import type { OkResult } from "../../../shared/query-contracts-shared";
-import { getDb } from "../../db";
+import { besideLibrary, getDb } from "../../db";
 import { broadcast } from "../../lib/broadcast";
+import { resolvePaths } from "../../paths";
 import { setFishPresence } from "../fish/presence";
 import { routineContext, routineTools } from "../fish/routine-tools";
 import { fishScopeFilter } from "../fish/scope";
@@ -105,10 +106,26 @@ const PASTED_DOCUMENT_CHARACTERS = 1500;
 /** A fish keeps one chat for good, so a routine run sends only this many turns, its own included. */
 const ROUTINE_TURNS = 30;
 
-const active = new Map<
-  string,
-  { requestId: string; controller: AbortController }
->();
+interface ActiveRun {
+  chatId: string;
+  requestId: string;
+  controller: AbortController;
+  libraryId: string;
+  /** Resolves once the turn has ended and written what it had. */
+  ended: Promise<void>;
+}
+
+/** The replies being written, by Library and chat: a Fish has the same chat id in every Library. */
+const active = new Map<string, ActiveRun>();
+
+function runKey(chatId: string): string {
+  return `${resolvePaths().libraryId}\n${chatId}`;
+}
+
+/** The runs of the Library the first window shows: every run but those of a Library open beside it. */
+function firstWindowRuns(): Array<ActiveRun> {
+  return [...active.values()].filter((run) => !besideLibrary(run.libraryId));
+}
 
 /** Image loading starts early; its rejection surfaces at the later await, after the user message is saved. */
 function ignoreUntilAwaited(): void {}
@@ -135,22 +152,39 @@ function replyRow(assembled: string): {
 }
 
 export function stopMessage(chatId: string, requestId: string): OkResult {
-  const run = active.get(chatId);
-  if (!run || run.requestId !== requestId) {
+  /** A request id is one turn's own, so a stop finds its turn whichever Library asks. */
+  const run = [...active.values()].find(
+    (each) => each.chatId === chatId && each.requestId === requestId,
+  );
+  if (!run) {
     return { ok: false, error: "This reply already finished." };
   }
   run.controller.abort();
   return { ok: true };
 }
 
+/** Stops the replies of the Library the first window shows. A second window's go on. */
 export function stopAllMessages(): void {
-  for (const run of active.values()) {
-    run.controller.abort();
-  }
+  for (const run of firstWindowRuns()) run.controller.abort();
 }
 
+/** Whether a reply is being written in the Library the first window shows. */
 export function hasActiveMessages(): boolean {
+  return firstWindowRuns().length > 0;
+}
+
+/** Whether a reply is being written in any Library, so what every chat shares must stay up. */
+export function anyActiveMessages(): boolean {
   return active.size > 0;
+}
+
+/** Stops one Library's replies and waits for each to end: its window is closing. */
+export async function stopLibraryMessages(libraryId: string): Promise<void> {
+  const runs = [...active.values()].filter(
+    (run) => run.libraryId === libraryId,
+  );
+  for (const run of runs) run.controller.abort();
+  await Promise.all(runs.map((run) => run.ended));
 }
 
 export async function sendMessage(
@@ -159,11 +193,19 @@ export async function sendMessage(
   onEvent?: (event: AssistantEvent) => void,
 ): Promise<AssistantSendResult> {
   const { chatId, requestId, content, provider } = input;
-  if (active.has(chatId)) {
+  const key = runKey(chatId);
+  if (active.has(key)) {
     return { chatId, error: "Wait for the current reply or stop it first." };
   }
   const controller = new AbortController();
-  active.set(chatId, { requestId, controller });
+  const ended = Promise.withResolvers<void>();
+  active.set(key, {
+    chatId,
+    requestId,
+    controller,
+    libraryId: resolvePaths().libraryId,
+    ended: ended.promise,
+  });
   const startedAt = deps.now();
   let lastActivity: AssistantActivity | undefined;
   let fish: Fish | undefined;
@@ -538,7 +580,8 @@ ${setup}`.trim(),
     return { chatId, accepted, stopped, error };
   } finally {
     context?.finishPending();
-    active.delete(chatId);
+    active.delete(key);
+    ended.resolve();
     if (fish) deps.setFishPresence(fish.id, null);
   }
 }

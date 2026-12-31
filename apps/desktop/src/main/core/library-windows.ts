@@ -13,8 +13,10 @@ import {
 import { libraryPaths } from "../paths";
 import { mutationsSettled } from "./executor";
 import { isLibraryBackup } from "./library-backup";
+import { lockNotesNow } from "./note-lock/session";
 import { inLibraryBeside } from "./open-library";
 import { recordRecentLibrary } from "./recent-libraries";
+import { forgetUndoHistory } from "./undo";
 
 /** As much of a window as showing a Library in it needs. */
 export interface LibraryWindow {
@@ -37,22 +39,43 @@ interface LibraryWindowsDeps<Window extends LibraryWindow> {
   shownRoot: () => string;
   /** The windows that show a Library open beside the first window's, by that Library's id. */
   windows: Map<string, Window>;
-  openWindow: (
-    libraryId: string,
-    onClosed: (libraryId: string) => Promise<void>,
-  ) => Promise<Window>;
+  openWindow: (libraryId: string, place: WindowPlace) => Promise<Window>;
   showFirstWindow: () => void;
   /** Fetches what the index is built from when the folder keeps its files in the cloud. */
   download: (root: string) => Promise<void>;
   /** Brings the index up to date with the folder. Runs inside the Library. */
   scan: () => Promise<void>;
   closePreviews: (libraryId: string) => void;
+  /** Stops the replies being written in the Library, and resolves once each has ended. */
+  stopMessages: (libraryId: string) => Promise<void>;
   /** Whether the app is quitting, when the windows that close are still to come back. */
   quitting: () => boolean;
   warn: (message: string, cause: unknown) => void;
 }
 
-const RememberedSchema = z.object({ paths: z.array(z.string()) });
+const BoundsSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+type Bounds = z.infer<typeof BoundsSchema>;
+
+/** What a second window is opened with, and what it tells of afterwards. */
+interface WindowPlace {
+  /** Where this Library's window was last, if it had one. */
+  bounds: Bounds | null;
+  /** The window was moved or resized, showing this Library. */
+  onMoved: (libraryId: string, bounds: Bounds) => void;
+  /** The window closed, showing this Library. Resolves once the Library has closed here. */
+  onClosed: (libraryId: string) => Promise<void>;
+}
+
+/** `bounds` is each Library's window place, by the Library's folder. */
+const RememberedSchema = z.object({
+  paths: z.array(z.string()),
+  bounds: z.record(z.string(), BoundsSchema).optional(),
+});
 
 const IN_USE = "This Library is in use by another copy of Pond.";
 
@@ -83,25 +106,51 @@ export function createLibraryWindows<Window extends LibraryWindow>(
     });
   }
 
-  /** Keeps which Libraries have a window, so the next launch opens them again. */
+  function stored(): z.infer<typeof RememberedSchema> {
+    try {
+      return RememberedSchema.parse(
+        JSON.parse(readFileSync(rememberedFile(), "utf8")),
+      );
+    } catch {
+      return { paths: [] };
+    }
+  }
+
+  /**
+   * Where each Library's window was, by folder. A second window's place is its own: the
+   * first window's is in the app's settings, and one must not move the other.
+   */
+  let places: Map<string, Bounds> | null = null;
+  function knownPlaces(): Map<string, Bounds> {
+    places ??= new Map(Object.entries(stored().bounds ?? {}));
+    return places;
+  }
+
+  /** Keeps which Libraries have a window and where, so the next launch opens them again. */
   function remember(): void {
     try {
       const file = rememberedFile();
+      const bounds = Object.fromEntries(knownPlaces());
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ paths: shownPaths() }, null, 2));
+      writeFileSync(
+        file,
+        JSON.stringify({ paths: shownPaths(), bounds }, null, 2),
+      );
     } catch (error) {
       deps.warn("[pond windows] remembering the open windows failed", error);
     }
   }
 
   function remembered(): Array<string> {
-    try {
-      return RememberedSchema.parse(
-        JSON.parse(readFileSync(rememberedFile(), "utf8")),
-      ).paths;
-    } catch {
-      return [];
-    }
+    return stored().paths;
+  }
+
+  function windowMoved(libraryId: string, bounds: Bounds): void {
+    const root = besideLibrary(libraryId)?.paths.libraryRoot;
+    /** Windows that close because the app quits keep the list they had. */
+    if (!root || deps.quitting()) return;
+    knownPlaces().set(root, bounds);
+    remember();
   }
 
   /** Brings forward the window that already shows the Library in this folder. */
@@ -169,13 +218,20 @@ export function createLibraryWindows<Window extends LibraryWindow>(
   async function closeLibrary(libraryId: string): Promise<void> {
     deps.closePreviews(libraryId);
     try {
-      /** What was asked of the Library before its window closed is written first. */
+      await deps.stopMessages(libraryId);
       if (besideLibrary(libraryId)) {
-        await inLibraryBeside(libraryId, mutationsSettled);
+        await inLibraryBeside(libraryId, async () => {
+          /** A Lock Key opens one Library's Notes, and goes with its window. */
+          lockNotesNow();
+          /** What was asked of the Library before its window closed is written first. */
+          await mutationsSettled();
+        });
       }
-      await closeLibraryBeside(libraryId);
+      await closeLibraryBeside(libraryId, { quitting: deps.quitting() });
     } catch (error) {
       deps.warn("[pond windows] closing the Library failed", error);
+    } finally {
+      forgetUndoHistory(libraryId);
     }
   }
 
@@ -220,7 +276,11 @@ export function createLibraryWindows<Window extends LibraryWindow>(
       return { ok: false, error: opened.error };
     }
     try {
-      await deps.openWindow(opened.libraryId, windowClosed);
+      await deps.openWindow(opened.libraryId, {
+        bounds: knownPlaces().get(root) ?? null,
+        onMoved: windowMoved,
+        onClosed: windowClosed,
+      });
     } catch (error) {
       await closeLibrary(opened.libraryId);
       return {
@@ -263,6 +323,9 @@ export function createLibraryWindows<Window extends LibraryWindow>(
       return { ok: false, reason: "cancelled" };
     }
     showLibraryInWindow(senderId, opened.libraryId);
+    /** The window stays where it is, so the Library it now shows is remembered there. */
+    const place = knownPlaces().get(shown.paths.libraryRoot);
+    if (place) knownPlaces().set(root, place);
     deps.windows.delete(current);
     deps.windows.set(opened.libraryId, window);
     noteLibraryWindowFocused(senderId);

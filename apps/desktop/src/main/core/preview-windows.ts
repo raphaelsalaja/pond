@@ -56,9 +56,45 @@ import { mainWindowState } from "../window-state";
 import { copyExportFile } from "./export-files";
 import { getPrefs, setPrefs, subscribePrefs } from "./prefs";
 
+/** The part of a Library window's page a preview needs to ask it for a neighbor. */
+interface PreviewOpener {
+  isDestroyed: () => boolean;
+  send: (channel: string, request: PreviewNeighborRequest) => void;
+}
+
 interface PreviewEntry {
   window: BrowserWindow;
   state: PreviewWindowState;
+  /** The page that opened the preview: it knows the list the Save sits in. */
+  opener: PreviewOpener;
+}
+
+/**
+ * The page a preview asks for the Save before or after its own: the one that opened it.
+ * A preview of the first window's Library falls back to the first window, which may have
+ * closed and come back as another page. One opened from a second window never does: the
+ * first window shows another Library, and would answer with a Save of its own.
+ */
+export function previewNeighborAsks(input: {
+  opener: PreviewOpener;
+  first: PreviewOpener | null;
+  fromSecondWindow: boolean;
+}): PreviewOpener | null {
+  if (!input.opener.isDestroyed()) return input.opener;
+  if (input.fromSecondWindow) return null;
+  return input.first && !input.first.isDestroyed() ? input.first : null;
+}
+
+function askForNeighbor(
+  entry: PreviewEntry,
+  request: PreviewNeighborRequest,
+): void {
+  previewNeighborAsks({
+    opener: entry.opener,
+    first: mainWindowState.current?.webContents ?? null,
+    fromSecondWindow:
+      besideLibraryOfWindow(entry.window.webContents.id) !== undefined,
+  })?.send(IPC.previewNeighborRequest, request);
 }
 
 const entries = new Map<number, PreviewEntry>();
@@ -218,7 +254,7 @@ function sendState(entry: PreviewEntry): void {
 }
 
 async function createPreviewWindow(
-  event: { sender: { id: number } },
+  event: { sender: PreviewOpener & { id: number } },
   input: PreviewWindowOpen,
 ): Promise<{ windowId: number }> {
   const generation = libraryGeneration;
@@ -277,7 +313,7 @@ async function createPreviewWindow(
     zoom: null,
     videoMuted: prefs.viewer.videoMuted,
   };
-  const entry = { window, state };
+  const entry = { window, state, opener: event.sender };
   entries.set(window.id, entry);
   /** The preview's own calls read the Save, so they run in the Library its opener shows. */
   const pageId = window.webContents.id;
@@ -364,12 +400,12 @@ function showPreviewContextMenu(entry: PreviewEntry): void {
       return;
     }
     if (action.kind === "neighbor") {
-      mainWindowState.current?.webContents.send(IPC.previewNeighborRequest, {
+      askForNeighbor(entry, {
         windowId: entry.state.windowId,
         saveId: entry.state.saveId,
         delta: action.delta,
         kind: entry.state.kind,
-      } satisfies PreviewNeighborRequest);
+      });
       return;
     }
     closePreviewWindow(entry.state.windowId);
@@ -491,7 +527,7 @@ function requestPreviewNeighbor(
   ) {
     throw userError("The preview window closed.");
   }
-  mainWindowState.current?.webContents.send(IPC.previewNeighborRequest, {
+  askForNeighbor(entry, {
     ...input,
     saveId: entry.state.saveId,
     kind: entry.state.kind,
@@ -522,7 +558,6 @@ export function closePreviewWindows(): void {
   }
 }
 
-/** Opens a preview window on a Save of the Library the calling window shows. */
 /** Closes the previews opened from a second window, whose Library closes with it. */
 export function closePreviewWindowsOf(libraryId: string): void {
   for (const [id, entry] of entries) {
@@ -535,6 +570,7 @@ export function closePreviewWindowsOf(libraryId: string): void {
   }
 }
 
+/** Opens a preview window on a Save of the Library the calling window shows. */
 export const openPreviewWindow = inWindowLibrary(createPreviewWindow);
 
 export function registerPreviewWindowHandlers(bus: IpcMain): void {

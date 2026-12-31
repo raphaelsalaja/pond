@@ -2,6 +2,7 @@ import { dialog } from "electron";
 import log from "electron-log/main.js";
 import { messages } from "../shared/i18n";
 import { appPath } from "./app-paths";
+import { closeCombineImagesWindowOf } from "./core/combine-images-window";
 import { downloadLibraryIndexFiles } from "./core/library-cloud-files";
 import { createLibraryWindows } from "./core/library-windows";
 import type { LibraryWindowResult } from "./core/library-windows";
@@ -34,10 +35,12 @@ export const libraryWindows = createLibraryWindows({
   appData: () => appPath("userData"),
   shownRoot: () => outsideLibrary(libraryRoot),
   windows: secondWindows,
-  openWindow: (libraryId, onClosed) =>
+  openWindow: (libraryId, place) =>
     createSecondWindow(libraryId, {
-      onClosed: (shown) => void onClosed(shown),
+      onClosed: (shown) => void place.onClosed(shown),
       onFocused: closeWindowOfMissingLibrary,
+      bounds: place.bounds,
+      onMoved: place.onMoved,
     }),
   showFirstWindow: () => void openLibraryWindow(),
   download: async (root) => {
@@ -51,7 +54,14 @@ export const libraryWindows = createLibraryWindows({
   scan: async () => {
     await reconcileLibrary();
   },
-  closePreviews: closePreviewWindowsOf,
+  closePreviews: (libraryId) => {
+    closePreviewWindowsOf(libraryId);
+    closeCombineImagesWindowOf(libraryId);
+  },
+  stopMessages: async (libraryId) => {
+    const { stopLibraryMessages } = await import("./core/agent/chat");
+    await stopLibraryMessages(libraryId);
+  },
   quitting: isAppQuitting,
   warn: (message, cause) => log.warn(message, cause),
 });

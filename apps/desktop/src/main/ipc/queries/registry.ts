@@ -14,6 +14,7 @@ import { combineImagesWindowOwnsSender } from "../../core/combine-images-window"
 import { currentLibraryId } from "../../core/prefs-scope";
 import { labelWork } from "../../lib/main-thread-work";
 import { agentControlOperations } from "../agent-controls";
+import { refuseQueryInSecondWindow } from "../second-window-access";
 import { accountsQueries } from "./accounts";
 import { agentQueries } from "./agent";
 import { agentOperationsForQueries } from "./agent-operations";
@@ -143,6 +144,7 @@ export async function runQuery(
   ) {
     throw new Error("This action is unavailable in this window.");
   }
+  refuseQueryInSecondWindow(event.sender.id, parsedName.data);
   const handler = queryRegistry[parsedName.data];
   if (!handler) throw new Error(`unknown query: ${name}`);
   const startedAt = performance.now();

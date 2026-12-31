@@ -59,6 +59,19 @@ export function writeViewPref(key: ViewPrefKey, value: string): void {
   }
 }
 
+/**
+ * Removes the value a Library setting had before it was kept per Library. Once one Library
+ * has taken it, the next Library to open must not be handed the same value again.
+ */
+export function dropSharedViewPref(key: ViewPrefKey): void {
+  if (!globalThis.window || !LIBRARY_KEYS.has(key)) return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS[key]);
+  } catch {
+    /** Storage can be blocked; the Library's own value is already written. */
+  }
+}
+
 export type LayoutValue = "waterfall" | "grid" | "justified" | "list";
 
 const LAYOUT_CYCLE: ReadonlyArray<LayoutValue> = [

@@ -13,7 +13,7 @@ import { syncSeparateRelations } from "../core/relations/save-relations";
 import { trimSyncActions } from "../core/sync-actions-ring";
 import { hydrateTagsBundle } from "../core/tags-bundle";
 import { backfillVecBatch, pruneStaleVecRows } from "../core/vec-index";
-import { readOrCreateLibraryId } from "../lib/library-id";
+import { libraryNameFromPath, readOrCreateLibraryId } from "../lib/library-id";
 import { pinOpenLibrary } from "../lib/library-placement";
 import { labelWork } from "../lib/main-thread-work";
 import { resolvePaths } from "../paths";
@@ -21,7 +21,7 @@ import type { PondPaths } from "../paths";
 import { markStartup } from "../startup-timing";
 import { GLOBAL_CACHE_KIB, openSqlite, wrapSqlite } from "./client";
 import type { Db } from "./client";
-import { awaitsLibrary, guestLibrary } from "./guest";
+import { awaitsLibrary, guestLibrary, outsideLibrary } from "./guest";
 import { migrateGlobal } from "./migrations";
 import { initializePondSchema } from "./pond-schema";
 import { reclaimFreePages } from "./vacuum";
@@ -261,17 +261,39 @@ async function retake(
     lost.release();
     mine.hold = hold;
     log.info("[pond db] took the Library back", mine.paths.libraryId);
-    await writeScope(async () => {
-      if (!db.$raw.open) return;
-      await recoverBatchJournal(
-        mine.paths.libraryRoot,
-        (batchId) =>
-          db.$raw
-            .prepare("SELECT 1 FROM mutation_commits WHERE batch_id = ?")
-            .get(batchId) !== undefined,
-      );
-      db.$raw.exec("DELETE FROM mutation_commits");
-    });
+    const recover = () =>
+      writeScope(async () => {
+        if (!db.$raw.open) return;
+        await recoverBatchJournal(
+          mine.paths.libraryRoot,
+          (batchId) =>
+            db.$raw
+              .prepare("SELECT 1 FROM mutation_commits WHERE batch_id = ?")
+              .get(batchId) !== undefined,
+        );
+        db.$raw.exec("DELETE FROM mutation_commits");
+      });
+    /**
+     * The timer that calls this starts outside any Library. The recovery takes its turn
+     * among the writes of the Library it is for: on another Library's queue it could run
+     * beside one of this Library's edits and undo it, or be refused while that one switches.
+     */
+    await (mine === primary
+      ? recover()
+      : outsideLibrary(() =>
+          guestLibrary.run(
+            {
+              paths: mine.paths,
+              db,
+              library: {
+                id: mine.paths.libraryId,
+                name: libraryNameFromPath(mine.paths.libraryRoot),
+              },
+              lost: beside(mine).lost,
+            },
+            recover,
+          ),
+        ));
     return "retaken";
   } finally {
     retaking.delete(mine);
@@ -654,9 +676,20 @@ export function besideLibrary(libraryId: string): BesideLibrary | null {
  * Closes a Library open beside the one the window shows. A write in flight there holds the
  * Library's write lock, so the close waits for that lock and never cuts a write off halfway.
  */
-export async function closeLibraryBeside(libraryId: string): Promise<void> {
+export async function closeLibraryBeside(
+  libraryId: string,
+  { quitting = false }: { quitting?: boolean } = {},
+): Promise<void> {
   const entry = openLibraries.get(libraryId);
   if (!entry || entry === primary) return;
+  /**
+   * A process on its way out takes no lock: it could end between making the lock file and
+   * signing it, and the unsigned file would hold up the next launch's first write.
+   */
+  if (quitting) {
+    close(entry);
+    return;
+  }
   const closed = await withFileLock(writeLockFile(entry.paths), async () =>
     close(entry),
   );
