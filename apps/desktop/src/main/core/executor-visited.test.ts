@@ -101,6 +101,7 @@ describe.skipIf(!nativeAvailable())("changes in a visited Library", () => {
       {
         isDestroyed: () => false,
         webContents: {
+          id: 1,
           getURL: () => "pond://app/index.html",
           send: (channel: string) => void sent.push(channel),
         },

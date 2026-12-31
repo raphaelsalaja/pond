@@ -7,7 +7,7 @@ import type { UpdateNotice, UpdateOutcome } from "../shared/update-notice";
 import { getPrefs } from "./core/prefs";
 import { createUpdaterCoordinator } from "./core/updater-coordinator";
 import type { UpdaterPort } from "./core/updater-coordinator";
-import { broadcast } from "./lib/broadcast";
+import { broadcastEverywhere } from "./lib/broadcast";
 import { createUpdateOutcomeStore } from "./update-outcome";
 import {
   prepareApplicationForUpdateInstall,
@@ -143,7 +143,7 @@ const updater = createUpdaterCoordinator({
     const { autoInstall } = (await getPrefs()).updates;
     return { autoInstall };
   },
-  publish: (notice) => broadcast(IPC.updateNotice, notice),
+  publish: (notice) => broadcastEverywhere(IPC.updateNotice, notice),
   recordDownloaded: (version) => {
     void updateOutcomes()
       .recordDownloaded(version, app.getVersion())

@@ -12,6 +12,7 @@ import { registerCombineImagesWindowIpc } from "./core/combine-images-window";
 import { ensureDefaultLibrary } from "./core/ensure-default-library";
 import { startMachinePace } from "./core/machine-pace";
 import { getPrefs, subscribePrefs } from "./core/prefs";
+import { tellWindowsOfPrefs } from "./core/prefs-windows";
 import { openLibrary, setLibraryHost } from "./db";
 import {
   deepLinkArg,
@@ -30,7 +31,7 @@ import { syncInterfaceLocale } from "./interface-locale";
 import { registerIpc } from "./ipc";
 import { loadQueryRegistry } from "./ipc/queries";
 import { ensureIngestToken } from "./keychain";
-import { broadcast } from "./lib/broadcast";
+import { broadcastEverywhere } from "./lib/broadcast";
 import { applyChromiumMemoryLimits } from "./lib/chromium-memory";
 import { armExitWatchdog } from "./lib/exit-watchdog";
 import { LibraryMetadataError } from "./lib/library-id";
@@ -342,7 +343,7 @@ void app
     if (!process.env.POND_SANDBOX) {
       registerAutoUpdater();
     }
-    subscribePrefs((prefs) => broadcast(IPC.prefsChanged, prefs));
+    subscribePrefs(tellWindowsOfPrefs);
     syncHardwareAcceleration({
       userData: app.getPath("userData"),
       getPrefs,
@@ -362,7 +363,7 @@ void app
       onChange: (locale) => {
         rebuildAppMenu();
         queueTrayRefresh();
-        broadcast(IPC.interfaceLocaleChanged, locale);
+        broadcastEverywhere(IPC.interfaceLocaleChanged, locale);
       },
     });
     installAppMenu({
