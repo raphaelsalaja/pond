@@ -1,3 +1,8 @@
+import {
+  readLibraryStored,
+  writeLibraryStored,
+} from "@/shared/lib/library-scope";
+
 type ViewPrefKey =
   | "seed"
   | "view"
@@ -27,10 +32,18 @@ const STORAGE_KEYS = {
   subfolders: "pond.subfolders",
 } satisfies Record<ViewPrefKey, string>;
 
+/** A filter names Tags and Folders of one Library, so each Library's window keeps its own. */
+const LIBRARY_KEYS: ReadonlySet<ViewPrefKey> = new Set([
+  "filters",
+  "filterRules",
+]);
+
 export function readViewPref(key: ViewPrefKey): string | null {
   if (!globalThis.window) return null;
   try {
-    return window.localStorage.getItem(STORAGE_KEYS[key]);
+    return LIBRARY_KEYS.has(key)
+      ? readLibraryStored(STORAGE_KEYS[key])
+      : window.localStorage.getItem(STORAGE_KEYS[key]);
   } catch {
     return null;
   }
@@ -39,7 +52,8 @@ export function readViewPref(key: ViewPrefKey): string | null {
 export function writeViewPref(key: ViewPrefKey, value: string): void {
   if (!globalThis.window) return;
   try {
-    window.localStorage.setItem(STORAGE_KEYS[key], value);
+    if (LIBRARY_KEYS.has(key)) writeLibraryStored(STORAGE_KEYS[key], value);
+    else window.localStorage.setItem(STORAGE_KEYS[key], value);
   } catch {
     /** Storage can be full or blocked; the in-memory state still applies. */
   }

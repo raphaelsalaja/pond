@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { libraryScopedKey } from "@/shared/lib/library-scope";
 import { bridge } from "@/shared/test/pond-bridge";
 import { FolderPickerHost } from ".";
 import { closeFolderPicker, openFolderPicker } from "../../state/folder-picker";
@@ -13,7 +14,7 @@ import {
   folder,
 } from "../folder-sidebar/test-harness";
 
-const RECENT_KEY = "pond:recent-folder-destinations";
+const RECENT_KEY = libraryScopedKey("pond:recent-folder-destinations");
 const harness = createFolderSidebarHarness();
 let host: HTMLDivElement;
 let root: Root;

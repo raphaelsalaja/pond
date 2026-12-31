@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { libraryScopedKey } from "@/shared/lib/library-scope";
 import {
   applySavedView,
   getViewState,
@@ -11,19 +12,21 @@ import {
 
 describe("filter persistence", () => {
   beforeEach(() => {
-    localStorage.removeItem("pond.filterRules");
+    localStorage.removeItem(libraryScopedKey("pond.filterRules"));
     resetFilters();
   });
 
   afterEach(() => {
-    localStorage.removeItem("pond.filterRules");
+    localStorage.removeItem(libraryScopedKey("pond.filterRules"));
     resetFilters();
   });
 
   it("leaves ad-hoc filters to the URL instead of a pref", () => {
     updateLocalFilters([{ field: "type", operator: "eq", value: "video" }]);
     setSemanticQuery("a black cat");
-    expect(localStorage.getItem("pond.filterRules")).toBeNull();
+    expect(
+      localStorage.getItem(libraryScopedKey("pond.filterRules")),
+    ).toBeNull();
 
     const next = initialViewState();
     expect(next.rows).toEqual([]);
@@ -36,9 +39,12 @@ describe("filter persistence", () => {
       combinator: "and",
       semanticQuery: "a black cat",
     };
-    localStorage.setItem("pond.filterRules", JSON.stringify(legacy));
+    localStorage.setItem(
+      libraryScopedKey("pond.filterRules"),
+      JSON.stringify(legacy),
+    );
     expect(takeLegacyFilters()).toEqual(legacy);
-    expect(localStorage.getItem("pond.filterRules")).toBe("");
+    expect(localStorage.getItem(libraryScopedKey("pond.filterRules"))).toBe("");
     expect(takeLegacyFilters()).toBeNull();
   });
 
@@ -56,9 +62,12 @@ describe("filter persistence", () => {
   });
 
   it("drops stored filters that no longer parse", () => {
-    localStorage.setItem("pond.filterRules", '{"rows":[{"field":"nope"}]}');
+    localStorage.setItem(
+      libraryScopedKey("pond.filterRules"),
+      '{"rows":[{"field":"nope"}]}',
+    );
     expect(takeLegacyFilters()).toBeNull();
-    expect(localStorage.getItem("pond.filterRules")).toBe("");
+    expect(localStorage.getItem(libraryScopedKey("pond.filterRules"))).toBe("");
     expect(initialViewState().rows).toEqual([]);
   });
 });

@@ -8,6 +8,10 @@ import {
   useState,
 } from "react";
 import { z } from "zod";
+import {
+  readLibraryStored,
+  writeLibraryStored,
+} from "@/shared/lib/library-scope";
 import { flattenFolderTree, sortFolderRows } from "./tree";
 import type { FolderListSort } from "./tree";
 import type { FolderDropState } from "./use-folder-drag-drop";
@@ -23,7 +27,7 @@ function loadCollapsedFolders(): Set<string> {
     return new Set(
       z
         .array(z.string())
-        .parse(JSON.parse(localStorage.getItem(COLLAPSED_FOLDERS_KEY) ?? "[]")),
+        .parse(JSON.parse(readLibraryStored(COLLAPSED_FOLDERS_KEY) ?? "[]")),
     );
   } catch {
     return new Set();
@@ -32,7 +36,7 @@ function loadCollapsedFolders(): Set<string> {
 
 function persistCollapsedFolders(next: Set<string>): Set<string> {
   try {
-    localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify([...next]));
+    writeLibraryStored(COLLAPSED_FOLDERS_KEY, JSON.stringify([...next]));
   } catch {
     /** Storage can be full or blocked; the in-memory state still applies. */
   }
