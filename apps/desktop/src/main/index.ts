@@ -76,13 +76,14 @@ import { setUpdateInstallPreparation } from "./update-restart";
 import { registerAutoUpdater } from "./updater";
 import {
   beginQuit,
+  commandWindow,
   createWindow,
-  focusedOrMain,
   getMainWindow,
   handleActivate,
   hasTray,
   initTray,
   isCloseToTrayEnabled,
+  openCommandWindow,
   openLibraryWindow,
   setCloseToTray,
 } from "./window";
@@ -368,8 +369,15 @@ void app
     });
     installAppMenu({
       shortcuts: menuPrefs.shortcuts,
-      focusedOrMain,
-      openLibraryWindow,
+      focusedOrMain: commandWindow,
+      openLibraryInNewWindow: () => {
+        void import("./library-windows")
+          .then(({ pickLibraryForNewWindow }) => pickLibraryForNewWindow())
+          .catch((cause: unknown) =>
+            log.warn("[pond] opening a Library window failed", cause),
+          );
+      },
+      openLibraryWindow: openCommandWindow,
     });
 
     ipcMain.on(IPC.menuRecents, (_event, entries: Array<RecentMenuEntry>) => {
@@ -431,6 +439,12 @@ void app
       log.error("[pond] db init failed", dbResult.reason);
     } else {
       markSaveLinksReady();
+      /** After the first window and its Library are up, so nothing here can hold them back. */
+      void import("./library-windows")
+        .then(({ restoreLibraryWindows }) => restoreLibraryWindows())
+        .catch((cause: unknown) =>
+          log.warn("[pond] reopening the Library windows failed", cause),
+        );
     }
 
     void loadServices()

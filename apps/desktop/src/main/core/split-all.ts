@@ -9,6 +9,7 @@ import type { SplitAllProgress } from "../../shared/saves-mutation-contracts";
 import { getDb } from "../db";
 import { libraryId } from "../paths";
 import { resolveImage } from "./download-prefs";
+import { inSecondWindowLibrary } from "./open-library";
 import { getDownloadConfig } from "./prefs";
 import { splitSave } from "./split-save";
 import type { SplitSaveResult } from "./split-save";
@@ -141,8 +142,9 @@ export async function countSplittableSaves(
   return (await splittableIds(dependencies)).length;
 }
 
+/** The job runs on the first window's Library, so a second window's is idle. */
 export function splitAllStatus(): SplitAllProgress {
-  return { ...status };
+  return inSecondWindowLibrary() ? { ...IDLE } : { ...status };
 }
 
 export function startSplitAll(

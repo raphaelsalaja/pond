@@ -11,7 +11,7 @@ import type {
 } from "../../shared/combine-images-contracts";
 import { messages } from "../../shared/i18n";
 import { attachEditableContextMenu } from "../context-menu";
-import { safeHandle } from "../ipc/helpers";
+import { inWindowLibrary, safeHandle } from "../ipc/helpers";
 import {
   detachedWindowChrome,
   detachedWindowTitle,
@@ -20,11 +20,20 @@ import { followInterfaceZoom } from "../lib/follow-interface-zoom";
 import { followTextSize } from "../lib/follow-text-size";
 import { lockRendererZoom } from "../lib/lock-renderer-zoom";
 import { resolveMainOut, resolvePreload } from "../lib/resolve-preload";
+import {
+  besideLibraryOfWindow,
+  followWindowLibrary,
+  forgetWindowLibrary,
+} from "../lib/window-libraries";
 import { getPrefs, subscribePrefs } from "./prefs";
 import { resolveSaveDrop } from "./save-drag-session";
 
 const t = messages("dialogs");
 
+/**
+ * One Combine Images window for the app. It works in the Library of the window that opened
+ * it: its calls run there, and it closes with that Library.
+ */
 let combineWindow: BrowserWindow | null = null;
 let opening: Promise<void> | null = null;
 let delivered = false;
@@ -36,9 +45,20 @@ export function combineImagesWindowOwnsSender(id: number): boolean {
 
 async function openCombineImagesWindow(
   next: CombineImagesWindowOpen,
+  openerId: number,
 ): Promise<void> {
   load = { ...next, nonce: load.nonce + 1 };
   if (opening) await opening;
+  /** Open for another Library, it holds that one's images: it starts over for this one. */
+  if (
+    combineWindow &&
+    !combineWindow.isDestroyed() &&
+    besideLibraryOfWindow(combineWindow.webContents.id) !==
+      besideLibraryOfWindow(openerId)
+  ) {
+    combineWindow.destroy();
+    combineWindow = null;
+  }
   if (combineWindow && !combineWindow.isDestroyed()) {
     if (combineWindow.isMinimized()) {
       combineWindow.restore();
@@ -51,7 +71,7 @@ async function openCombineImagesWindow(
     return;
   }
   delivered = false;
-  opening = createCombineImagesWindow().finally(() => {
+  opening = createCombineImagesWindow(openerId).finally(() => {
     opening = null;
   });
   await opening;
@@ -67,11 +87,21 @@ export function routeCombineImagesZoom(id: string): boolean {
   return true;
 }
 
+/** Closes the window when it works in the Library the first window shows, which is changing. */
 export function closeCombineImagesWindow(): void {
-  if (combineWindow && !combineWindow.isDestroyed()) combineWindow.close();
+  if (!combineWindow || combineWindow.isDestroyed()) return;
+  if (besideLibraryOfWindow(combineWindow.webContents.id) !== undefined) return;
+  combineWindow.close();
 }
 
-async function createCombineImagesWindow(): Promise<void> {
+/** Closes the window when it works in this Library, whose own window closed. */
+export function closeCombineImagesWindowOf(libraryId: string): void {
+  if (!combineWindow || combineWindow.isDestroyed()) return;
+  if (besideLibraryOfWindow(combineWindow.webContents.id) !== libraryId) return;
+  combineWindow.close();
+}
+
+async function createCombineImagesWindow(openerId: number): Promise<void> {
   const display = screen.getDisplayNearestPoint(
     screen.getCursorScreenPoint(),
   ).workArea;
@@ -97,6 +127,9 @@ async function createCombineImagesWindow(): Promise<void> {
     },
   });
   combineWindow = win;
+  /** Marked before the page loads, so its first call already runs in its opener's Library. */
+  const pageId = win.webContents.id;
+  followWindowLibrary(pageId, openerId);
   lockRendererZoom(win.webContents);
   followInterfaceZoom(win.webContents, { getPrefs, subscribePrefs });
   followTextSize(win.webContents, { getPrefs, subscribePrefs });
@@ -108,6 +141,7 @@ async function createCombineImagesWindow(): Promise<void> {
     win.focus();
   });
   win.once("closed", () => {
+    forgetWindowLibrary(pageId);
     if (combineWindow !== win) return;
     combineWindow = null;
     delivered = false;
@@ -136,8 +170,11 @@ function assertOwner(id: number): void {
 export function registerCombineImagesWindowIpc(): void {
   safeHandle(
     COMBINE_IMAGES_WINDOW_IPC.open,
-    async (_event, input: CombineImagesWindowOpen) => {
-      await openCombineImagesWindow(CombineImagesWindowOpenSchema.parse(input));
+    async (event, input: CombineImagesWindowOpen) => {
+      await openCombineImagesWindow(
+        CombineImagesWindowOpenSchema.parse(input),
+        event.sender.id,
+      );
     },
   );
   safeHandle(COMBINE_IMAGES_WINDOW_IPC.ready, (event) => {
@@ -147,10 +184,10 @@ export function registerCombineImagesWindowIpc(): void {
   });
   safeHandle(
     COMBINE_IMAGES_WINDOW_IPC.resolveDrop,
-    (event, paths: ReadonlyArray<string>) => {
+    inWindowLibrary((event, paths: ReadonlyArray<string>) => {
       assertOwner(event.sender.id);
       return resolveSaveDrop(CombineImagesDropSchema.parse(paths));
-    },
+    }),
   );
   safeHandle(COMBINE_IMAGES_WINDOW_IPC.close, (event) => {
     assertOwner(event.sender.id);

@@ -246,6 +246,7 @@ describe("workspace menu", () => {
     });
     await openLibraryMenu();
     await expect(openRowActions("Work")).resolves.toEqual([
+      "Open in New Window",
       SHOW_IN_FILE_MANAGER,
       "Remove from List",
     ]);
@@ -254,6 +255,32 @@ describe("workspace menu", () => {
     await expect(revealed.promise).resolves.toEqual({
       path: "/Users/rafa/Work.pond",
     });
+  });
+
+  it("opens another library in a window of its own and keeps this one", async () => {
+    const opened =
+      Promise.withResolvers<QueryInput<"library.openInNewWindow">>();
+    const switched: Array<string> = [];
+    bridge.use({
+      query: {
+        "library.openInNewWindow": (input) => {
+          opened.resolve(input);
+          return { ok: true, path: input?.path ?? "" };
+        },
+        "library.switchTo": (input) => {
+          switched.push(input?.path ?? "");
+          return { ok: true, path: input?.path ?? "" };
+        },
+      },
+    });
+    await openLibraryMenu();
+    await openRowActions("Work");
+    const open = menuItem("Open in New Window");
+    await act(async () => open.click());
+    await expect(opened.promise).resolves.toEqual({
+      path: "/Users/rafa/Work.pond",
+    });
+    expect(switched).toEqual([]);
   });
 
   it("removes a library whose folder is missing", async () => {

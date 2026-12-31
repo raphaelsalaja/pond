@@ -20,6 +20,7 @@ export const appMenu = {
   fileNewNoteLabel: "새 노트",
   fileNewTagLabel: "새 태그",
   fileNewTagGroupLabel: "새 태그 그룹",
+  fileOpenLibraryInNewWindowLabel: "새 창에서 라이브러리 열기",
   fileImportLabel: "가져오기",
   fileImportFilesLabel: "파일 가져오기",
   fileImportFoldersLabel: "폴더 가져오기",

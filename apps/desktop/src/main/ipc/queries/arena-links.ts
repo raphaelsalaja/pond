@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { IPC } from "../../../shared/constants";
+import { inSecondWindowLibrary } from "../../core/open-library";
 import { query } from "./params";
 import type { QueryHandlerMap } from "./params";
 
@@ -12,7 +13,8 @@ export const arenaLinkQueries = {
     const job = await load();
     return {
       pending: await job.countUnconvertedArenaLinks(),
-      running: job.isConvertingArenaLinks(),
+      /** The conversion runs on the first window's Library. */
+      running: !inSecondWindowLibrary() && job.isConvertingArenaLinks(),
     };
   }),
 

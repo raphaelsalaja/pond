@@ -3,6 +3,7 @@ import {
   guestLibrary,
   outsideLibrary,
   untilLibraryOpens,
+  visitedLibrary,
 } from "../database/guest";
 import { besideLibrary, openLibrary, shownLibrary } from "../db";
 import type { Db } from "../db";
@@ -102,6 +103,12 @@ export function libraryJob<T>(job: () => Promise<T> | T): () => Promise<void> {
     inShownLibrary(async () => {
       await job();
     });
+}
+
+/** Whether the caller works in a Library a second window shows, not the first window's. */
+export function inSecondWindowLibrary(): boolean {
+  const visited = visitedLibrary();
+  return visited !== undefined && besideLibrary(visited.library.id) !== null;
 }
 
 /**

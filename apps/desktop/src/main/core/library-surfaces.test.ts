@@ -183,7 +183,7 @@ describe.skipIf(!nativeAvailable())(
       /** The Save is looked up, and not found, where an unplaced read is refused before it looks. */
       await expect(
         openPreviewWindow(
-          { sender: { id: 1 } },
+          { sender: { id: 1, isDestroyed: () => false, send: () => {} } },
           { saveId: "gone", fileIndex: 0, kind: "detached" },
         ),
       ).rejects.toThrow("The Save no longer exists.");

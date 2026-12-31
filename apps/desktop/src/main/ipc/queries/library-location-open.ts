@@ -30,7 +30,9 @@ import {
 } from "../../core/recent-libraries";
 import { LibraryMetadataError, readLibraryId } from "../../lib/library-id";
 import { readLibraryPointer } from "../../lib/library-pointer";
-import { isSamePath } from "../../lib/path-identity";
+import { isSamePath, normalizeLibraryPath } from "../../lib/path-identity";
+import { besideLibraryOfWindow } from "../../lib/window-libraries";
+import { libraryWindows, openLibraryInNewWindow } from "../../library-windows";
 import { libraryRoot as libraryRootDir, resolvePaths } from "../../paths";
 import { recentLibrariesFile } from "./library-location-paths";
 import {
@@ -198,6 +200,12 @@ export const libraryLocationOpenQueries = {
     return { ok: true as const };
   }),
 
+  "library.openInNewWindow": query(
+    PathParams,
+    async (params): Promise<QueryResult<"library.openInNewWindow">> =>
+      openLibraryInNewWindow(params.path),
+  ),
+
   async "library.switchCancel"() {
     cancelLibrarySwitch();
     return { ok: true as const };
@@ -285,9 +293,18 @@ export const libraryLocationOpenQueries = {
 
   "library.switchTo": query(
     PathParams,
-    async (params): Promise<QueryResult<"library.switchTo">> => {
+    async (params, event): Promise<QueryResult<"library.switchTo">> => {
       const dest = params.path.trim();
       if (!dest) return { ok: false as const, reason: "no_path" as const };
+
+      if (event && besideLibraryOfWindow(event.sender.id) !== undefined) {
+        /** A second window changes the Library it shows itself. The first window's stays. */
+        return libraryWindows.switchWindow(event.sender.id, dest);
+      }
+      if (libraryWindows.bringForward(normalizeLibraryPath(dest))) {
+        /** One Library never has two windows: the one that shows it comes forward. */
+        return { ok: false as const, reason: "cancelled" as const };
+      }
 
       const pointer = readLibraryPointer() ?? "";
       const cached = libraryRootDir();

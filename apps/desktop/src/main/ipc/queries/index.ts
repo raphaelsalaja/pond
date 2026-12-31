@@ -25,10 +25,26 @@ export function loadQueryRegistry(): Promise<typeof runQuery> {
   return registry;
 }
 
+/**
+ * Answers a query in the Library its window shows, and stays there when another opens.
+ * The Library is settled before the registry is awaited: a window that closes or switches
+ * Library meanwhile must not move a call it already made.
+ */
+export function answerQuery<Call extends { sender: { id: number } }, R>(
+  event: Call,
+  name: string,
+  raw: QueryParams | undefined,
+  load: () => Promise<
+    (event: Call, name: string, raw?: QueryParams) => Promise<R>
+  >,
+): Promise<R> {
+  return inSenderLibrary(event.sender.id, async () =>
+    (await load())(event, name, raw),
+  );
+}
+
 export function registerQueryHandler(): void {
-  safeHandle(IPC.query, async (event, name: string, raw?: QueryParams) => {
-    const run = await loadQueryRegistry();
-    /** A query runs in the Library its window shows, and stays there when another opens. */
-    return inSenderLibrary(event.sender.id, () => run(event, name, raw));
-  });
+  safeHandle(IPC.query, (event, name: string, raw?: QueryParams) =>
+    answerQuery(event, name, raw, loadQueryRegistry),
+  );
 }

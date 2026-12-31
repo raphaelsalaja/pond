@@ -20,6 +20,7 @@ export const appMenu = {
   fileNewNoteLabel: "新建笔记",
   fileNewTagLabel: "新建标签",
   fileNewTagGroupLabel: "新建标签组",
+  fileOpenLibraryInNewWindowLabel: "在新窗口中打开资源库",
   fileImportLabel: "导入",
   fileImportFilesLabel: "导入文件",
   fileImportFoldersLabel: "导入文件夹",

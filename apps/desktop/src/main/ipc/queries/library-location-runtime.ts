@@ -9,7 +9,12 @@ import type {
 } from "../../../shared/library-switch-contracts";
 import { peekRect, ZOOM_MS } from "../../../shared/library-zoom";
 import type { LibraryArrival } from "../../../shared/library-zoom";
-import { hasActiveMessages, stopAllMessages } from "../../core/agent/chat";
+import { userError } from "../../../shared/user-error";
+import {
+  anyActiveMessages,
+  hasActiveMessages,
+  stopAllMessages,
+} from "../../core/agent/chat";
 import { fishMcp } from "../../core/agent/fish-mcp/live";
 import { startAutoImport, stopAutoImport } from "../../core/auto-import";
 import { captures } from "../../core/captures";
@@ -24,7 +29,8 @@ import {
   resumeLibraryTransfers,
   stopLibraryTransfers,
 } from "../../core/library-transfers";
-import { lockNotesNow } from "../../core/note-lock/session";
+import { lockFirstWindowNotes } from "../../core/note-lock/session";
+import { overlayLibrary } from "../../core/overlay-libraries";
 import { downloadActivity } from "../../core/pipeline/download-activity";
 import { createLibraryWorkCoordinator } from "../../core/pipeline/library-work-coordinator";
 import type { LibraryWorkSuspension } from "../../core/pipeline/library-work-coordinator";
@@ -36,10 +42,8 @@ import {
 } from "../../core/pipeline/reconciler-client";
 import { invalidatePrefs } from "../../core/prefs";
 import { closePreviewWindows } from "../../core/preview-windows";
-import {
-  closeQuickCapture,
-  keepQuickCaptureDraft,
-} from "../../core/quick-capture-overlay";
+import { closeQuickCapture } from "../../core/quick-capture-overlay";
+import { dropQuickCaptureDraftOf } from "../../core/quick-capture-overlay/draft";
 import { invalidateStorageSnapshot } from "../../core/storage-stats";
 import {
   startStorageWatcher,
@@ -57,9 +61,11 @@ import {
   stopLibraryBackgroundWork,
   watchLibraryFolder,
 } from "../../library-services";
+import { libraryWindows } from "../../library-windows";
 import { invalidatePaths, resolvePaths } from "../../paths";
 import { queueTrayRefresh } from "../../tray";
 import { getMainWindow, resolveShellHint } from "../../window";
+import { ensurePondSuffix } from "./library-location-paths";
 
 /** Bounds how long a cancelled sync or agent reply may take to settle before its Library closes. */
 const SETTLE_MS = 5000;
@@ -87,10 +93,7 @@ export async function resumeLibraryWork(): Promise<void> {
   await libraryWork.resume();
 }
 
-export {
-  serializeLocationChange,
-  waitForLibraryLocationChanges,
-} from "./location-change-queue";
+export { waitForLibraryLocationChanges } from "./location-change-queue";
 
 export async function librarySwitchTarget(
   root: string,
@@ -147,8 +150,8 @@ export function announceLibrarySwitch(event: LibrarySwitchEvent): void {
     event.phase === "failed"
       ? null
       : { since: onScreen?.since ?? Date.now(), library: event.library };
-  /** A Library Lock Key opens only its own Library's Notes. */
-  lockNotesNow();
+  /** A Library Lock Key opens only its own Library's Notes. A second window's Library keeps its own. */
+  lockFirstWindowNotes();
   broadcast(IPC.librarySwitch, event);
 }
 
@@ -196,6 +199,15 @@ export async function downloadSwitchTarget(
   }
 }
 
+/**
+ * Refuses a folder picked in a dialog that is the Library of another window, or lies inside
+ * it, before any work stops. A folder named in the call itself was checked on the way in.
+ */
+export async function refusePickedFolder(path: string): Promise<void> {
+  const refusal = await libraryWindows.inTheWay([path, ensurePondSuffix(path)]);
+  if (refusal) throw userError(refusal);
+}
+
 /** Stops a switch still waiting on iCloud Drive; the open Library stays open. */
 export function cancelLibrarySwitch(): void {
   cloudDownload?.abort();
@@ -216,9 +228,11 @@ export async function reopenLibrary(): Promise<void> {
   log.info("[pond library-ops] opening library in place");
   closePreviewWindows();
   closeCombineImagesWindow();
-  closeFileRingOverlay();
-  closeQuickCapture();
-  keepQuickCaptureDraft(null);
+  /** An overlay open for a second window's Library stays, with its draft. */
+  if (overlayLibrary("fileRing") === null) closeFileRingOverlay();
+  if (overlayLibrary("quickCapture") === null) closeQuickCapture();
+  /** The first window's draft names a Folder of the Library it leaves, whoever Quick Capture opened for last. */
+  dropQuickCaptureDraftOf(null);
   stopLibraryBackgroundWork();
   stopStorageWatcher();
   libraryHealthService.cancel();
@@ -227,11 +241,14 @@ export async function reopenLibrary(): Promise<void> {
   await Promise.all([
     settle(() => inFlight.size === 0),
     settle(() => !hasActiveMessages()),
-    fishMcp
-      .closeAll()
-      .catch((cause: unknown) =>
-        log.warn("[pond library-ops] fish MCP close failed", cause),
-      ),
+    /** Every chat shares these connections, so they stay up for a reply in a second window. */
+    anyActiveMessages()
+      ? Promise.resolve()
+      : fishMcp
+          .closeAll()
+          .catch((cause: unknown) =>
+            log.warn("[pond library-ops] fish MCP close failed", cause),
+          ),
   ]);
 
   downloadActivity.reset();

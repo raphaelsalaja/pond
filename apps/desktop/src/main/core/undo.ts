@@ -3,6 +3,7 @@ import { inverse } from "@pond/schema/tx";
 import type { Transaction } from "@pond/schema/tx";
 import type { UndoLatestResult, UndoStepOutcome } from "@shared/wire";
 import log from "electron-log/main.js";
+import { besideLibrary } from "../db";
 import { resolvePaths } from "../paths";
 import { executeBatch, mutationsSettled } from "./executor";
 
@@ -218,8 +219,18 @@ export const redoStep: UndoHistory["redoStep"] = (id) => history().redoStep(id);
 export const canUndo: UndoHistory["canUndo"] = () => history().canUndo();
 export const canRedo: UndoHistory["canRedo"] = () => history().canRedo();
 
-/** Forgets every Library's steps: the Library changed under them. */
+/**
+ * Forgets the steps of the Library the first window shows, and of any this process only
+ * visited: the Library changed under them. A Library a second window shows keeps its own.
+ */
 export function clearUndoHistory(): void {
-  for (const each of histories.values()) each.clear();
-  histories.clear();
+  for (const libraryId of histories.keys()) {
+    if (!besideLibrary(libraryId)) forgetUndoHistory(libraryId);
+  }
+}
+
+/** Forgets one Library's steps: its window closed. */
+export function forgetUndoHistory(libraryId: string): void {
+  histories.get(libraryId)?.clear();
+  histories.delete(libraryId);
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { QuickCaptureSubmit } from "../../../shared/quick-capture-contracts";
-import { keepableDraft, quickCapturePlan } from "./draft";
+import {
+  dropQuickCaptureDraftOf,
+  keepableDraft,
+  keepQuickCaptureDraft,
+  keptQuickCaptureDraft,
+  quickCapturePlan,
+} from "./draft";
 
 const base = { text: "", paths: [], folderId: null };
 
@@ -13,6 +19,30 @@ function draftOf(input: QuickCaptureSubmit) {
   if (!draft) throw new Error("Missing draft");
   return draft;
 }
+
+describe("the kept draft", () => {
+  it("goes with the first window's Library, whichever Library Quick Capture opened for since", () => {
+    const draft = { ...base, text: "kept", folderId: "a-folder-of-the-first" };
+    keepQuickCaptureDraft(null, draft);
+    /** Quick Capture opens for a second window's Library next, where the draft is not offered. */
+    expect(keptQuickCaptureDraft("second")).toBeNull();
+    expect(keptQuickCaptureDraft(null)).toEqual(draft);
+
+    /** The first window changes Library: its draft names a Folder that is gone. */
+    dropQuickCaptureDraftOf(null);
+    expect(keptQuickCaptureDraft(null)).toBeNull();
+  });
+
+  it("stays for a second window's Library when the first window changes Library", () => {
+    const draft = { ...base, text: "kept", folderId: "a-folder-of-the-second" };
+    keepQuickCaptureDraft("second", draft);
+    dropQuickCaptureDraftOf(null);
+    expect(keptQuickCaptureDraft("second")).toEqual(draft);
+    expect(keptQuickCaptureDraft(null)).toBeNull();
+    dropQuickCaptureDraftOf("second");
+    expect(keptQuickCaptureDraft("second")).toBeNull();
+  });
+});
 
 describe("quickCapturePlan", () => {
   it("turns a list of links into link Saves", () => {

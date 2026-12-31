@@ -10,12 +10,11 @@ import type { QuickCaptureResult } from "../../shared/quick-capture-contracts";
 import { userError } from "../../shared/user-error";
 import { captures } from "../core/captures";
 import { addSavesToFolder, listFolders } from "../core/folders";
+import { noteOverlayLibrary } from "../core/overlay-libraries";
 import { getPrefs } from "../core/prefs";
 import {
   closeQuickCapture,
   isQuickCaptureOpen,
-  keepQuickCaptureDraft,
-  keptQuickCaptureDraft,
   openQuickCapture,
   presentQuickCapture,
   quickCaptureOwnsSender,
@@ -26,7 +25,10 @@ import {
 } from "../core/quick-capture-overlay";
 import { clipboardPrefill } from "../core/quick-capture-overlay/clipboard";
 import {
+  dropQuickCaptureDraftOf,
   keepableDraft,
+  keepQuickCaptureDraft,
+  keptQuickCaptureDraft,
   quickCapturePlan,
 } from "../core/quick-capture-overlay/draft";
 import { resolveSaveDrop } from "../core/save-drag-session";
@@ -54,6 +56,7 @@ export function loadQuickCaptureContents(): Promise<
   ]
 > {
   openedFor = focusedLibrary();
+  noteOverlayLibrary("quickCapture", openedFor);
   return inLibraryOf(openedFor, () => Promise.all([getPrefs(), listFolders()]));
 }
 
@@ -63,7 +66,8 @@ async function openWithSnapshot(): Promise<void> {
     loadQuickCaptureContents(),
     resolveShellHint(),
   ]);
-  const draft = keptQuickCaptureDraft();
+  /** A draft names a Folder of the Library it was written for, so it is offered there only. */
+  const draft = keptQuickCaptureDraft(openedFor);
   await openQuickCapture({
     clipboard: draft ? "" : await readPrefill(),
     draft,
@@ -115,7 +119,7 @@ async function submitQuickCapture(
   if (plan.draft) {
     await captures.accept(plan.draft);
   }
-  keepQuickCaptureDraft(null);
+  dropQuickCaptureDraftOf(openedFor);
   return { count: (plan.draft?.items.length ?? 0) + filed.length };
 }
 
@@ -154,11 +158,14 @@ export function registerQuickCaptureIpc(): void {
   });
   safeHandle(QUICK_CAPTURE_IPC.keep, (event, raw) => {
     assertOwner(event.sender.id);
-    keepQuickCaptureDraft(keepableDraft(QuickCaptureSubmitSchema.parse(raw)));
+    keepQuickCaptureDraft(
+      openedFor,
+      keepableDraft(QuickCaptureSubmitSchema.parse(raw)),
+    );
   });
   safeHandle(QUICK_CAPTURE_IPC.dismiss, (event) => {
     assertOwner(event.sender.id);
-    keepQuickCaptureDraft(null);
+    dropQuickCaptureDraftOf(openedFor);
     closeQuickCapture();
   });
 }

@@ -8,15 +8,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir, uptime } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { saves } from "@pond/schema/db";
 import type { Transaction } from "@pond/schema/tx";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IPC } from "../../shared/constants";
 import { sandboxAppPaths } from "../app-paths";
 import { prepareBatchJournal } from "../core/batch-journal";
-import { executeBatch, registerSyncActionListener } from "../core/executor";
+import {
+  executeBatch,
+  registerSyncActionListener,
+  resumeMutations,
+  suspendMutations,
+} from "../core/executor";
 import { withFileLock } from "../core/file-lock";
+import { listFolders } from "../core/folders";
 import {
   holderFile,
   holdLibrary,
@@ -24,20 +31,62 @@ import {
   writeLockFile,
 } from "../core/library-holder";
 import {
+  resumeLibraryTransfers,
+  runLibraryTransfer,
+  stopLibraryTransfers,
+} from "../core/library-transfers";
+import {
+  createLockPassword,
+  currentLibraryKey,
+  lockAllNotes,
+  lockFirstWindowNotes,
+  onNoteLockChange,
+  unlockWithPassword,
+} from "../core/note-lock/session";
+import {
   inLibraryBeside,
   inOpenLibrary,
+  inSecondWindowLibrary,
   inShownLibrary,
 } from "../core/open-library";
 import { flushPortableMetadata } from "../core/portable-metadata";
-import { getPrefs, setPrefs, subscribePrefs } from "../core/prefs";
+import {
+  getPrefs,
+  getVideoDownloadPrefs,
+  invalidatePrefs,
+  setPrefs,
+  setVideoDownloadPrefs,
+  subscribePrefs,
+} from "../core/prefs";
+import { rememberSaveDrag, resolveSaveDrop } from "../core/save-drag-session";
+import { splitAllStatus, startSplitAll } from "../core/split-all";
+import {
+  cancelOwnTransferJob,
+  dismissOwnTransferJob,
+  ownTransferJobs,
+  runTransferJob,
+} from "../core/transfer-jobs";
+import { mergeIntoShownLibrary } from "../core/transfer-operations";
+import {
+  canUndo,
+  clearUndoHistory,
+  forgetUndoHistory,
+  recordForUndo,
+} from "../core/undo";
 import {
   focusedLibrary,
   inFocusedLibrary,
   inLibraryOf,
 } from "../core/window-library";
 import { inWindowLibrary, resolvePondSavePath } from "../ipc/helpers";
+import { answerQuery } from "../ipc/queries";
 import { serializeLocationChange } from "../ipc/queries/location-change-queue";
+import {
+  refuseChannelInSecondWindow,
+  refuseQueryInSecondWindow,
+} from "../ipc/second-window-access";
 import { broadcast, broadcastEverywhere } from "../lib/broadcast";
+import { writeBundleJson } from "../lib/library-config";
 import { pondMediaHost } from "../lib/pond-url";
 import {
   besideLibraryOfWindow,
@@ -51,7 +100,7 @@ import { startLibraryBackgroundWork } from "../library-services";
 import { invalidatePaths, libraryPaths, resolvePaths } from "../paths";
 import { servePondUrl } from "../protocol";
 import { loadTrayContents } from "../tray-menu";
-import { guestLibrary, outsideLibrary } from "./guest";
+import { guestLibrary, outsideLibrary, visitedLibrary } from "./guest";
 import {
   besideLibrary,
   closeDb,
@@ -142,7 +191,26 @@ async function onlyOneLibrary() {
   return getDb();
 }
 
-function savedIn(db: Awaited<ReturnType<typeof getDb>>): Array<string> {
+/** Whether locked Notes are open in the first window's Library and in the second window's. */
+function notesOpen(): Promise<[boolean, boolean]> {
+  return Promise.all([
+    inShownLibrary(async () => currentLibraryKey() !== null),
+    inLibraryBeside("second-library", async () => currentLibraryKey() !== null),
+  ]);
+}
+
+async function autoDownload(): Promise<boolean> {
+  return (await getVideoDownloadPrefs()).autoDownload;
+}
+
+async function dropped(): Promise<Array<string>> {
+  return resolveSaveDrop(["/second/dragged.png"]);
+}
+
+function savedIn(
+  db: Awaited<ReturnType<typeof getDb>> | undefined,
+): Array<string> {
+  if (!db) return [];
   return db
     .select({ id: saves.id })
     .from(saves)
@@ -173,6 +241,31 @@ async function readNote(host: string): Promise<string | number> {
   return response.ok ? response.text() : response.status;
 }
 
+/** A request to export from the Library the caller works in. */
+function exportTo(destination: string) {
+  return {
+    kind: "export_files" as const,
+    origin: resolvePaths().libraryRoot,
+    destination,
+  };
+}
+
+/** The jobs written under `folder`, by name. Earlier runs leave theirs in the shared store. */
+function names(
+  jobs: Awaited<ReturnType<typeof ownTransferJobs>>,
+  folder: string,
+) {
+  return jobs.flatMap((job) =>
+    dirname(job.request.destination) === folder
+      ? [basename(job.request.destination)]
+      : [],
+  );
+}
+
+function noMinimum(): null {
+  return null;
+}
+
 describe.skipIf(!nativeAvailable())("opening a Library", () => {
   let root = "";
   let appData = "";
@@ -183,8 +276,8 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     invalidatePaths();
     resolvePaths(join(root, "Open.pond"), appData);
   });
-  afterEach(() => {
-    closeLibraryBeside("second-library");
+  afterEach(async () => {
+    await closeLibraryBeside("second-library");
     closeDb();
     setLibraryHost("agent");
     invalidatePaths();
@@ -314,7 +407,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       return executeBatch([create("too-late")]);
     });
 
-    closeLibraryBeside("second-library");
+    await closeLibraryBeside("second-library");
     closed.resolve();
 
     await expect(late).rejects.toThrow();
@@ -342,7 +435,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     expect(await openLibraryBeside(paths)).toBeNull();
     expect(besideLibrary("second-library")?.db).toBe(second?.db);
 
-    closeLibraryBeside(shown.paths.libraryId);
+    await closeLibraryBeside(shown.paths.libraryId);
     expect((await openLibrary()).db.$raw.open).toBe(true);
   });
 
@@ -507,16 +600,301 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       const add = inWindowLibrary((_event, id: string) =>
         executeBatch([create(id)]),
       );
-      closeLibraryBeside("second-library");
+      await closeLibraryBeside("second-library");
 
       await expect(add({ sender: { id: 7 } }, "astray")).rejects.toThrow(
         "isn't open",
       );
       expect(savedIn(shown.db)).toEqual([]);
 
+      /** A page's id is never used again, so a late call from the closed window fails for good. */
       forgetWindowLibrary(7);
-      await add({ sender: { id: 7 } }, "a-new-window");
-      expect(savedIn(shown.db)).toEqual(["a-new-window"]);
+      await expect(add({ sender: { id: 7 } }, "late")).rejects.toThrow(
+        "That window has closed.",
+      );
+      expect(savedIn(shown.db)).toEqual([]);
+    } finally {
+      forgetWindowLibrary(7);
+    }
+  });
+
+  it("keeps a call in the Library its window showed when it was made, whatever the window does next", async () => {
+    setLibraryHost("app");
+    const shown = await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    const loaded = Promise.withResolvers<void>();
+
+    /** The registry is still loading when the window closes. */
+    const asked = answerQuery(
+      { sender: { id: 7 } },
+      "saves.create",
+      undefined,
+      async () => {
+        await loaded.promise;
+        return async () => executeBatch([create("asked-before-it-closed")]);
+      },
+    );
+    forgetWindowLibrary(7);
+    loaded.resolve();
+
+    await expect(asked).resolves.toHaveLength(1);
+    expect(savedIn(second?.db)).toEqual(["asked-before-it-closed"]);
+    expect(savedIn(shown.db)).toEqual([]);
+  });
+
+  it("takes a second window's Library back in that Library, while the first window is switching", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const second = await openLibraryBeside(secondLibrary());
+    if (!second) throw new Error("The second Library did not open.");
+    const server = await holdLibrary(holderFile(second.paths), "server", {
+      force: true,
+    });
+    if (!server.held) throw new Error("The server could not take the Library.");
+    server.release();
+
+    /** The first window's writes are held, as they are halfway through a switch. */
+    await suspendMutations();
+    try {
+      expect(await retakeLostLibrary("second-library")).toBe("retaken");
+    } finally {
+      resumeMutations();
+    }
+    await inLibraryBeside("second-library", () =>
+      executeBatch([create("after-taking-back")]),
+    );
+    expect(savedIn(second.db)).toEqual(["after-taking-back"]);
+  });
+
+  it("keeps each Library's locked Notes open on its own, and closes them all when the computer locks", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    const password = "correct horse battery";
+    const heard: Array<string> = [];
+    let waiting: { count: number; done: () => void } | null = null;
+    const until = (count: number): Promise<void> => {
+      if (heard.length >= count) return Promise.resolve();
+      const reached = Promise.withResolvers<void>();
+      waiting = { count, done: reached.resolve };
+      return reached.promise;
+    };
+    const stop = onNoteLockChange((status) => {
+      heard.push(
+        `${visitedLibrary()?.library.id ?? "first"}:${status.unlocked}`,
+      );
+      if (waiting && heard.length >= waiting.count) waiting.done();
+    });
+    try {
+      await inShownLibrary(() => createLockPassword(password));
+      await inLibraryBeside("second-library", () =>
+        createLockPassword(password),
+      );
+      await until(2);
+      /** A check in either window leaves the other's Notes open. */
+      expect(await notesOpen()).toEqual([true, true]);
+
+      /** The first window changing Library closes its own only. */
+      lockFirstWindowNotes();
+      await until(3);
+      expect(await notesOpen()).toEqual([false, true]);
+
+      await inShownLibrary(() => unlockWithPassword(password));
+      await until(4);
+      lockAllNotes();
+      await until(6);
+      expect(await notesOpen()).toEqual([false, false]);
+      /** Each Library's windows hear of their own. */
+      expect(heard.slice(4).toSorted()).toEqual([
+        "first:false",
+        "second-library:false",
+      ]);
+    } finally {
+      stop();
+      lockAllNotes();
+    }
+  });
+
+  it("keeps each Library's download settings its own, and this computer's copy the first window's", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+
+    await inLibraryBeside("second-library", () =>
+      setVideoDownloadPrefs({ autoDownload: true }),
+    );
+    /** The copy the first window's Library is seeded from is untouched. */
+    invalidatePrefs();
+    expect(await inShownLibrary(autoDownload)).toBe(false);
+    await inShownLibrary(() => setVideoDownloadPrefs({ autoDownload: false }));
+
+    /** The second window reads its Library's own, not this computer's copy. */
+    expect(await inLibraryBeside("second-library", autoDownload)).toBe(true);
+  });
+
+  it("leaves a second window's Undo, transfers and drags alone when the first window changes Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    try {
+      await inLibraryBeside("second-library", async () => {
+        recordForUndo(create("in-second"));
+      });
+      await inShownLibrary(async () => {
+        recordForUndo(create("in-first"));
+      });
+      await stopLibraryTransfers();
+      clearUndoHistory();
+
+      expect(await inShownLibrary(async () => canUndo())).toBe(false);
+      expect(
+        await inLibraryBeside("second-library", async () => canUndo()),
+      ).toBe(true);
+      await expect(
+        inLibraryBeside("second-library", () =>
+          runLibraryTransfer(async () => "imported"),
+        ),
+      ).resolves.toBe("imported");
+      await expect(
+        inShownLibrary(() => runLibraryTransfer(async () => "imported")),
+      ).rejects.toThrow("The library is changing.");
+
+      /** Saves dragged out of one Library are files to import in the other. */
+      await inLibraryBeside("second-library", async () =>
+        rememberSaveDrag([{ id: "dragged", path: "/second/dragged.png" }]),
+      );
+      expect(await inShownLibrary(dropped)).toEqual([]);
+      expect(await inLibraryBeside("second-library", dropped)).toEqual([
+        "dragged",
+      ]);
+    } finally {
+      resumeLibraryTransfers();
+      forgetUndoHistory("second-library");
+      clearUndoHistory();
+    }
+  });
+
+  it("shows each window its own Library's transfer jobs, and lets it stop and clear only those", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    await inShownLibrary(() =>
+      runTransferJob(exportTo(join(root, "from-first")), async () => {}),
+    );
+    const started = Promise.withResolvers<void>();
+    const go = Promise.withResolvers<void>();
+    const running = inLibraryBeside("second-library", () =>
+      runTransferJob(exportTo(join(root, "from-second")), async () => {
+        started.resolve();
+        await go.promise;
+      }),
+    );
+    await started.promise;
+    const first = await inShownLibrary(ownTransferJobs);
+    const second = await inLibraryBeside("second-library", ownTransferJobs);
+    expect(names(first, root)).toEqual(["from-first"]);
+    expect(names(second, root)).toEqual(["from-second"]);
+    const mine = first.find((job) => dirname(job.request.destination) === root);
+    const [theirs] = second;
+    if (!mine || !theirs) throw new Error("Missing transfer job");
+
+    /** The first window can neither stop nor clear the second window's job. */
+    expect(await inShownLibrary(() => cancelOwnTransferJob(theirs.id))).toEqual(
+      { ok: false, error: "This transfer already finished." },
+    );
+    expect(
+      await inLibraryBeside("second-library", () =>
+        dismissOwnTransferJob(mine.id),
+      ),
+    ).toEqual({ ok: false, error: "This transfer is already gone." });
+    expect(names(await inShownLibrary(ownTransferJobs), root)).toEqual([
+      "from-first",
+    ]);
+
+    expect(
+      await inLibraryBeside("second-library", () =>
+        cancelOwnTransferJob(theirs.id),
+      ),
+    ).toEqual({ ok: true });
+    go.resolve();
+    await expect(running).rejects.toThrow();
+    expect(await inShownLibrary(() => dismissOwnTransferJob(mine.id))).toEqual({
+      ok: true,
+    });
+    expect(
+      await inLibraryBeside("second-library", () =>
+        dismissOwnTransferJob(theirs.id),
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("shows a second window none of the first window's background state", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    expect(await inShownLibrary(async () => inSecondWindowLibrary())).toBe(
+      false,
+    );
+    expect(
+      await inLibraryBeside("second-library", async () =>
+        inSecondWindowLibrary(),
+      ),
+    ).toBe(true);
+
+    /** A long job of the first window's Library reads as running there only. */
+    const hold = Promise.withResolvers<void>();
+    const paged = Promise.withResolvers<void>();
+    await inShownLibrary(async () =>
+      startSplitAll({
+        page: async () => {
+          paged.resolve();
+          return [];
+        },
+        minMedia: async () => {
+          await hold.promise;
+          return noMinimum;
+        },
+        split: () => Promise.reject(new Error("Nothing to split")),
+        library: () => "open-library",
+        pause: async () => {},
+      }),
+    );
+    try {
+      expect((await inShownLibrary(async () => splitAllStatus())).running).toBe(
+        true,
+      );
+      expect(
+        (await inLibraryBeside("second-library", async () => splitAllStatus()))
+          .running,
+      ).toBe(false);
+    } finally {
+      hold.resolve();
+      await paged.promise;
+    }
+  });
+
+  it("refuses in a second window what drives the first window's background work", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    showLibraryInWindow(7, "second-library");
+    try {
+      const refused = "This works in Pond's first window.";
+      expect(() => refuseQueryInSecondWindow(7, "librarySync.create")).toThrow(
+        refused,
+      );
+      expect(() => refuseQueryInSecondWindow(7, "autoImport.set")).toThrow(
+        refused,
+      );
+      expect(() => refuseChannelInSecondWindow(7, IPC.syncRunAll)).toThrow(
+        refused,
+      );
+      /** Reading and editing its own Library stays open to it, and the first window loses nothing. */
+      refuseQueryInSecondWindow(7, "settings.getPrefs");
+      refuseQueryInSecondWindow(1, "librarySync.create");
+      refuseChannelInSecondWindow(1, IPC.syncRunAll);
+      refuseChannelInSecondWindow(7, IPC.tx);
     } finally {
       forgetWindowLibrary(7);
     }
@@ -620,11 +998,76 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
         path: join(second.paths.savesDir, "01SAMEID.info", "note.txt"),
       });
 
-      closeLibraryBeside("second-library");
+      await closeLibraryBeside("second-library");
       expect(await readNote(`01sameid.${key}`)).toBe(404);
       expect(await readNote("01sameid.unknown")).toBe(404);
     } finally {
       forgetWindowLibrary(7);
+    }
+  });
+
+  it("shares one open between two requests for the same Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const paths = secondLibrary();
+
+    const [first, again] = await Promise.all([
+      openLibraryBeside(paths),
+      openLibraryBeside(paths),
+    ]);
+
+    /** Opened twice, the second would take the hold from the first and leave it refusing writes. */
+    expect(first?.db).toBeDefined();
+    expect(again?.db).toBe(first?.db);
+    expect(first?.lost()).toBe(false);
+    await inLibraryBeside("second-library", () =>
+      executeBatch([create("after-both")]),
+    );
+    expect(savedIn(besideLibrary("second-library")?.db)).toEqual([
+      "after-both",
+    ]);
+  });
+
+  it("waits for a write in flight before a Library open beside closes", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const paths = secondLibrary();
+    await openLibraryBeside(paths);
+    const order: Array<string> = [];
+    const closing = Promise.withResolvers<void>();
+
+    /** A write to the Library's files holds this lock for as long as it takes. */
+    await withFileLock(writeLockFile(paths), async () => {
+      void closeLibraryBeside("second-library").then(() => {
+        order.push("closed");
+        closing.resolve();
+      });
+      await openLibrary();
+      order.push("written");
+    });
+    await closing.promise;
+
+    expect(order).toEqual(["written", "closed"]);
+    expect(besideLibrary("second-library")).toBeNull();
+  });
+
+  it("keeps a second window's edits going while the first window switches Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    await openLibraryBeside(secondLibrary());
+    await suspendMutations();
+    try {
+      await expect(
+        inShownLibrary(() => executeBatch([create("in-first")])),
+      ).rejects.toThrow("changing");
+      await inLibraryBeside("second-library", () =>
+        executeBatch([create("meanwhile")]),
+      );
+      expect(savedIn(besideLibrary("second-library")?.db)).toEqual([
+        "meanwhile",
+      ]);
+    } finally {
+      resumeMutations();
     }
   });
 
@@ -649,7 +1092,7 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
       ).toBe("second-library");
 
       noteLibraryWindowFocused(7);
-      closeLibraryBeside("second-library");
+      await closeLibraryBeside("second-library");
       expect(await acting()).toBe(shown.paths.libraryId);
       await expect(
         inLibraryOf(openedFor, async () => resolvePaths().libraryId),
@@ -1069,6 +1512,35 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     await serializeLocationChange(() => flushPortableMetadata());
 
     expect(existsSync(join(root, "organization.json"))).toBe(true);
+    expect(unplacedLibraryReads()).toHaveLength(before);
+  });
+
+  it("merges another Library into the shown one from a change that runs outside any Library", async () => {
+    setLibraryHost("app");
+    await openLibrary();
+    const second = secondLibrary().libraryRoot;
+    mkdirSync(join(second, "trash"), { recursive: true });
+    writeBundleJson(join(second, "organization.json"), {
+      folders: [
+        {
+          id: "from-second",
+          parent_id: null,
+          name: "From Second",
+          color: null,
+          sort_order: 0,
+          created_at: 1,
+        },
+      ],
+      views: [],
+    });
+    const before = unplacedLibraryReads().length;
+
+    await serializeLocationChange(() => mergeIntoShownLibrary(second));
+
+    const names = await inShownLibrary(async () =>
+      (await listFolders()).map((folder) => folder.name),
+    );
+    expect(names).toContain("From Second");
     expect(unplacedLibraryReads()).toHaveLength(before);
   });
 

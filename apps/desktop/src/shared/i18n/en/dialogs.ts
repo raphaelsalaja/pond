@@ -112,6 +112,8 @@ export const dialogs = {
   newLibraryFailedDetail:
     "Couldn't create a new Library. Locate an existing one instead.",
 
+  libraryWindowClosedMessage: "{name} was closed",
+  libraryWindowClosedDetail: "Its folder is no longer at {path}.",
   missingLibraryWindowCaption: "Library not found",
   remoteLibraryWindowTitle: "Remote Library",
   quickCaptureWindowTitle: "Quick Capture",

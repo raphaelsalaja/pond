@@ -19,6 +19,7 @@ export const appMenu = {
   fileNewNoteLabel: "New Note",
   fileNewTagLabel: "New Tag",
   fileNewTagGroupLabel: "New Tag Group",
+  fileOpenLibraryInNewWindowLabel: "Open Library in New Window",
   fileImportLabel: "Import",
   fileImportFilesLabel: "Import Files",
   fileImportFoldersLabel: "Import Folders",

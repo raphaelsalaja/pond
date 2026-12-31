@@ -130,7 +130,7 @@ async function fetchSettings(): Promise<SettingsCache> {
     return {
       libraryId,
       prefs: libraryPrefs(stored, readBundlePondPrefs() ?? {}, libraryId),
-      ...device,
+      ...visitedDownloads(device),
     };
   }
   const pond = await resolvePondSlice(stored, libraryId);
@@ -182,6 +182,25 @@ async function resolveLibraryDownloads(
     }
   }
   return library;
+}
+
+/**
+ * The download settings of a Library this process visits or shows in a second window: its
+ * own, read fresh. This computer's copy stands in only while the Library has none, and is
+ * never written from here, since it is the copy the first window's Library is seeded from.
+ */
+function visitedDownloads(device: DownloadConfig): DownloadConfig {
+  try {
+    const bundle = readBundleDownloads();
+    return bundle.state === "stored"
+      ? parseLibraryDownloads(bundle.downloads)
+      : device;
+  } catch (error) {
+    log.debug("[pond prefs] Library download settings unavailable", {
+      error: error instanceof Error ? error.message : "unknown error",
+    });
+    return device;
+  }
 }
 
 async function persistDeviceDownloads(config: DownloadConfig): Promise<void> {
@@ -509,6 +528,11 @@ export function reloadLibraryPrefs(): Promise<boolean> {
     if (isUnboundLibraryId(currentLibraryId()) || !hasReadableBundlePrefs()) {
       return false;
     }
+    if (visitedLibrary()) {
+      /** The cache and the listeners are the first window's Library's: this one's windows are told instead. */
+      broadcast(IPC.prefsChanged, (await fetchSettings()).prefs);
+      return false;
+    }
     const cached = settingsCache.peek();
     const next = await fetchSettings();
     if (isDeepStrictEqual(next, cached)) return false;
@@ -548,11 +572,11 @@ async function writeDownloads(next: DownloadConfig): Promise<void> {
   if (!isUnboundLibraryId(currentLibraryId())) {
     writeBundleDownloads(stored);
   }
+  /** This computer's copy and the cache are the first window's Library's. */
+  if (visitedLibrary()) return;
   await persistDeviceDownloads(next);
   const cached = settingsCache.peek();
-  if (cached && !visitedLibrary()) {
-    settingsCache.set({ ...cached, ...readDownloadConfig(stored) });
-  }
+  if (cached) settingsCache.set({ ...cached, ...readDownloadConfig(stored) });
 }
 
 export function setVideoDownloadPrefs(

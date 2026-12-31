@@ -19,6 +19,7 @@ import type {
 } from "@/features/library/lib/search-view";
 import { combineQueries } from "@/features/library/lib/smart-folders";
 import {
+  dropSharedViewPref,
   isLayoutValue,
   nextLayout,
   readViewPref,
@@ -131,6 +132,8 @@ export function takeLegacyFilters(): PersistedFilters | null {
   const legacy = readPersistedFilters();
   if (!readViewPref("filterRules")) return null;
   writeViewPref("filterRules", "");
+  /** Taken by this Library, they are gone for the others: their Tags and Folders are not this one's. */
+  dropSharedViewPref("filterRules");
   return legacy.rows.length > 0 || legacy.semanticQuery ? legacy : null;
 }
 

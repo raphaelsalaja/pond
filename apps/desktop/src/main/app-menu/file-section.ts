@@ -68,6 +68,10 @@ export function buildFileSection(context: AppMenuContext): AppMenuItem {
         ],
       },
       {
+        label: t("fileOpenLibraryInNewWindowLabel"),
+        click: context.openLibraryInNewWindow,
+      },
+      {
         label: t("fileImportLabel"),
         submenu: [
           {

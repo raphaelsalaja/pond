@@ -7,6 +7,7 @@ import {
   IconFolderPlus,
   IconMerge,
   IconNut,
+  IconWindow,
 } from "@pond/icons";
 import { cssVars, Menu, Tooltip } from "@pond/ui";
 import type { MenuItemSpec } from "@pond/ui";
@@ -19,6 +20,7 @@ import {
   createLibrary,
   mergeLibrary,
   openLibrary,
+  openLibraryInNewWindow,
   removeRecentLibrary,
   switchLibrary,
 } from "@/features/library/lib/library-location";
@@ -36,12 +38,21 @@ const t = messages("libraryMenus");
 
 type RecentLibrary = QueryResult<"library.recent">[number];
 
-/** The open Library can't leave the list, and a missing folder has nothing to show. */
+/**
+ * The open Library can't leave the list or open twice, and a missing folder has nothing
+ * to show.
+ */
 function libraryRowItems(
   entry: RecentLibrary,
   onRemove: (path: string) => void,
 ): Array<MenuItemSpec> {
   return [
+    {
+      label: t("workspaceOpenInNewWindowLabel"),
+      icon: <IconWindow />,
+      hidden: entry.active || !entry.available,
+      onClick: () => void openLibraryInNewWindow(entry.path),
+    },
     {
       label: t("workspaceShowInFileManagerLabel", {
         fileManager: FILE_MANAGER,

@@ -152,6 +152,11 @@ async function isEmptyFolder(path: string): Promise<boolean> {
   }
 }
 
+/** What a Library with no sync shows. A second window's Library never syncs. */
+export function librarySyncOff(): LibrarySyncStatus {
+  return { ...restingStatus("off", null), join: null };
+}
+
 function restingStatus(
   state: LibrarySyncStatus["state"],
   config: LibrarySyncConfig | null,

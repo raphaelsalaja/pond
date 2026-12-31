@@ -21,6 +21,7 @@ import {
 import { libraryRoot as libraryRootDir } from "../../paths";
 import { ensurePondSuffix } from "./library-location-paths";
 import {
+  refusePickedFolder,
   reopenLibrary,
   resumeLibraryWork,
   suspendLibraryWork,
@@ -63,6 +64,7 @@ export const libraryBackupQueries = {
 
       const dest = ensurePondSuffix(picked.filePath);
       const destResolved = normalizeLibraryPath(dest);
+      await refusePickedFolder(destResolved);
 
       if (isSamePath(src, destResolved)) {
         return { ok: false as const, reason: "same_path" as const };
@@ -144,6 +146,7 @@ export const libraryBackupQueries = {
         if (destination.canceled || !destination.filePath) {
           return { ok: false as const, reason: "cancelled" as const };
         }
+        await refusePickedFolder(destination.filePath);
         await suspendLibraryWork();
         const restored = await restoreLibraryBackup({
           source,

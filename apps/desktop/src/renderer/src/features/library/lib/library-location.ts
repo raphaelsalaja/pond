@@ -3,6 +3,7 @@ import {
   dismissLibrarySwitch,
   librarySwitchFailed,
 } from "@/features/library/state/library-switch";
+import { errorCopy } from "@/shared/lib/error-copy";
 import { notify } from "@/shared/lib/toast";
 
 function reportFailure(
@@ -17,11 +18,12 @@ function reportFailure(
   notify({ id, title, description: result.error ?? fallback });
 }
 
+/** A refusal the main process worded for the screen is shown without the channel it came through. */
 function reportError(id: string, title: string, error: Error): void {
   notify({
     id,
     title,
-    description: error.message || "Try again.",
+    description: errorCopy(error, error.message || "Try again."),
   });
 }
 
@@ -76,6 +78,25 @@ export async function switchLibrary(path: string): Promise<void> {
   } catch (error) {
     reportError(
       "open-library",
+      "Couldn't open library",
+      error instanceof Error ? error : new Error("Try again."),
+    );
+  }
+}
+
+/** Opens a Library in a window of its own and leaves this window's Library as it is. */
+export async function openLibraryInNewWindow(path: string): Promise<void> {
+  try {
+    const result = await window.pond.query("library.openInNewWindow", { path });
+    reportFailure(
+      result,
+      "open-library-window",
+      "Couldn't open library",
+      "Pick a .pond library.",
+    );
+  } catch (error) {
+    reportError(
+      "open-library-window",
       "Couldn't open library",
       error instanceof Error ? error : new Error("Try again."),
     );

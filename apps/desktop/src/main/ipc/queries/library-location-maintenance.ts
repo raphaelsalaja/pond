@@ -20,8 +20,7 @@ import {
   removeRecentLibrary,
   renameRecentLibrary,
 } from "../../core/recent-libraries";
-import { runTransferJob } from "../../core/transfer-jobs";
-import { mergeLibraryFrom } from "../../core/transfer-operations";
+import { mergeIntoShownLibrary } from "../../core/transfer-operations";
 import { closeDb } from "../../db";
 import { libraryRoot as libraryRootDir } from "../../paths";
 import {
@@ -29,6 +28,7 @@ import {
   recentLibrariesFile,
 } from "./library-location-paths";
 import {
+  refusePickedFolder,
   reopenLibrary,
   resumeLibraryWork,
   suspendLibraryWork,
@@ -56,18 +56,12 @@ export const libraryLocationMaintenanceQueries = {
           return { ok: false, reason: "cancelled" as const };
         }
       }
+      /** A Library another window is editing is not read from while it changes. */
+      await refusePickedFolder(source);
       try {
         return {
           ok: true,
-          ...(await runTransferJob(
-            {
-              kind: "merge_library",
-              origin: libraryRootDir(),
-              destination: libraryRootDir(),
-              source,
-            },
-            () => mergeLibraryFrom(source),
-          )),
+          ...(await mergeIntoShownLibrary(source)),
         };
       } catch (error) {
         return {
@@ -160,6 +154,7 @@ export const libraryLocationMaintenanceQueries = {
 
       const destResolved = resolve(ensurePondSuffix(dest)).replace(/\/+$/, "");
       const srcResolved = resolve(src);
+      await refusePickedFolder(destResolved);
 
       if (srcResolved === destResolved) {
         return { ok: false as const, reason: "same_path" as const };

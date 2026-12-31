@@ -354,6 +354,7 @@ export interface QueryInputs
   "library.recent.pickIcon": PathInput;
   "library.recent.removeIcon": PathInput;
   "library.recent.reveal": PathInput;
+  "library.openInNewWindow": PathInput;
   "library.recent.remove": PathInput;
   "library.mergeFrom": { source?: string };
   "library.switchTo": PathInput;
@@ -550,6 +551,7 @@ export interface QueryResults
   "library.recent.pickIcon": LibraryLocationResult<{ icon: string }>;
   "library.recent.removeIcon": OkResult;
   "library.recent.reveal": LibraryLocationResult;
+  "library.openInNewWindow": LibraryLocationResult<{ path: string }>;
   "library.recent.remove": OkResult;
   "library.switchCancel": OkResult;
   "library.mergeFrom": CancellableResult<{
