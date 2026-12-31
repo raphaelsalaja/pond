@@ -48,6 +48,7 @@ import {
   inSecondWindowLibrary,
   inShownLibrary,
 } from "../core/open-library";
+import { flushPortableMetadata } from "../core/portable-metadata";
 import {
   getPrefs,
   getVideoDownloadPrefs,
@@ -1497,6 +1498,18 @@ describe.skipIf(!nativeAvailable())("opening a Library", () => {
     ).rejects.toBeInstanceOf(UnplacedLibraryReadError);
 
     expect(reported("leftItsCall")).toBe(1);
+  });
+
+  it("writes the shown Library's metadata from a change that runs outside any Library", async () => {
+    setLibraryHost("app");
+    const root = (await openLibrary()).paths.libraryRoot;
+    const before = unplacedLibraryReads().length;
+    rmSync(join(root, "organization.json"), { force: true });
+
+    await serializeLocationChange(() => flushPortableMetadata());
+
+    expect(existsSync(join(root, "organization.json"))).toBe(true);
+    expect(unplacedLibraryReads()).toHaveLength(before);
   });
 
   it("answers a read the app makes inside a Library, and opening the one it shows", async () => {
